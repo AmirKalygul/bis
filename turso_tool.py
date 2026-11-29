@@ -5,6 +5,9 @@
                                         (схема + все данные; облачная база должна быть пустой)
   python turso_tool.py push --force   — сначала очистить облачную базу, потом залить
   python turso_tool.py pull           — скачать облачную базу в instance/turso_backup.db (резервная копия)
+  python turso_tool.py delete-user you@kbtu.kz
+                                      — удалить аккаунт студента вместе с его записями, подписками
+                                        и бонусным XP (чтобы зарегистрироваться на этот email заново)
 """
 import os
 import sqlite3
@@ -107,6 +110,45 @@ def pull():
     print(f"✓ Резервная копия: {out}")
 
 
+def delete_user(email, yes=False):
+    """Удаляет аккаунт студента. Напрямую строку users не удалить: на неё ссылаются записи на занятия,
+    подписки и бонусный XP, поэтому сначала удаляем их, всё одной транзакцией."""
+    email = email.strip().lower()
+    r = remote()
+    ucur, pcur = r.batch([("SELECT id, name, role FROM users WHERE email = ?", (email,)),
+                          ("SELECT 1 FROM signup_codes WHERE email = ?", (email,))])
+    user, pending = ucur.fetchone(), pcur.fetchone()
+    if user is None and pending is None:
+        sys.exit(f"✗ В базе нет аккаунта {email}.")
+    if user is not None and user["role"] != "client":
+        sys.exit(f"✗ {email} — это {user['role']}. Тренеров и админов эта команда не удаляет: на них завязано расписание.")
+
+    what = f"аккаунт «{user['name']}» с записями, подписками и XP" if user else "незавершённая регистрация"
+    print(f"Будет удалено: {email} — {what}.")
+    if not yes and input("Удалить? Напиши «да»: ").strip().lower() not in ("да", "д", "y", "yes"):
+        sys.exit("Отменено, ничего не удалено.")
+
+    stmts = []
+    if user is not None:
+        stmts += [(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
+                  for t in ("bookings", "subscriptions", "bonus_xp")]
+    stmts.append(("DELETE FROM signup_codes WHERE email = ?", (email,)))
+    if user is not None:
+        stmts.append(("DELETE FROM users WHERE id = ?", (user["id"],)))
+
+    r.execute("BEGIN")
+    try:
+        r.batch(stmts)
+        r.execute("COMMIT")
+    except Exception:
+        try:
+            r.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise
+    print(f"✓ Удалено. На {email} можно зарегистрироваться заново.")
+
+
 if __name__ == "__main__":
     try:
         sys.stdout.reconfigure(errors="replace")
@@ -119,5 +161,10 @@ if __name__ == "__main__":
         push(force="--force" in sys.argv)
     elif cmd == "pull":
         pull()
+    elif cmd == "delete-user":
+        args = [a for a in sys.argv[2:] if not a.startswith("--")]
+        if not args:
+            sys.exit("Укажи email: python turso_tool.py delete-user you@kbtu.kz")
+        delete_user(args[0], yes="--yes" in sys.argv)
     else:
         print(__doc__)

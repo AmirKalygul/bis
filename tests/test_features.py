@@ -307,6 +307,42 @@ def test_turso_client_runs_booking(tmp_path, monkeypatch):
     login(app.test_client(), "client@kbtu.kz", "Client12345")
 
 
+def test_turso_tool_delete_user(tmp_path, monkeypatch):
+    import sqlite3
+    import seed
+    import turso
+    import turso_tool
+    from app import create_app
+    fake = FakeTurso(str(tmp_path / "remote.db"))
+    monkeypatch.setattr(turso, "_session", fake)  # наружу ничего не уходит
+    monkeypatch.setattr(turso_tool, "URL", "libsql://fake.turso.io")
+    monkeypatch.setattr(turso_tool, "TOKEN", "t")
+    app = create_app({"TESTING": True, "WTF_CSRF_ENABLED": False, "RATELIMIT_ENABLED": False,
+                      "TURSO_DATABASE_URL": "libsql://fake.turso.io", "TURSO_AUTH_TOKEN": "t"})
+    with app.app_context():
+        c = get_db()
+        seed.seed_if_empty(c)
+        u = c.execute("SELECT id FROM users WHERE email = 'client@kbtu.kz'").fetchone()[0]
+        sid = c.execute("SELECT id FROM slots ORDER BY starts_at LIMIT 1").fetchone()[0]
+        booking.book(c, u, sid)
+        game.give_bonus(c, u, "verify", 50)
+        with pytest.raises(sqlite3.IntegrityError):  # напрямую не удалить: на аккаунт ссылаются записи
+            c.execute("DELETE FROM users WHERE id = ?", (u,))
+
+    with pytest.raises(SystemExit):  # тренеров и админов команда не трогает
+        turso_tool.delete_user("trainer@kbtu.kz", yes=True)
+    turso_tool.delete_user(" Client@KBTU.kz ", yes=True)
+
+    with app.app_context():
+        c = get_db()
+        assert c.execute("SELECT 1 FROM users WHERE email = 'client@kbtu.kz'").fetchone() is None
+        for t in ("bookings", "subscriptions", "bonus_xp"):
+            assert c.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id = ?", (u,)).fetchone()[0] == 0
+        assert c.execute("SELECT 1 FROM users WHERE email = 'trainer@kbtu.kz'").fetchone() is not None
+    with pytest.raises(SystemExit):  # второй раз удалять уже нечего
+        turso_tool.delete_user("client@kbtu.kz", yes=True)
+
+
 def test_double_confirm_keeps_login(client, app):
     """Форма с кодом ушла дважды: второй запрос не должен разлогинить и писать «начни заново»."""
     _register(client)
