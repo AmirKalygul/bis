@@ -1,0 +1,113 @@
+{% extends "app_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}{{ _('Статистика') }} · FitnessIT{% endblock %}
+{% block content %}
+{% set MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'] %}
+{% macro delta(cur, prev) -%}
+{% set dlt = (cur - prev)|round(1) %}
+<span class="delta {{ 'up' if dlt > 0 else 'down' if dlt < 0 else 'flat' }}">{{ '▲' if dlt > 0 else '▼' if dlt < 0 else '•' }} {{ dlt|abs }} {{ _('к прошлому месяцу') }}</span>
+{%- endmacro %}
+<section class="page-head">
+  <div>
+    <span class="kicker">Premium · {{ _('аналитика') }}</span>
+    <h1>{{ _('Твоя статистика') }}</h1>
+    <p class="sub">{{ _('Тепловая карта посещений, ритм тренировок, рекорды и итоги месяца.') }}</p>
+  </div>
+  {% if not locked %}<span class="chip solid-gold">👑 Premium</span>{% endif %}
+</section>
+
+<div class="stats-wrap {{ 'locked' if locked }}">
+  {% if locked %}
+  <div class="locked-overlay">
+    <div class="card gold-edge">
+      <div class="crown-3d" style="width:90px;height:90px;font-size:56px" aria-hidden="true">👑</div>
+      <h2>{{ _('Расширенная статистика — в Premium') }}</h2>
+      <p class="sub">{{ _('Твои данные уже посчитаны: тепловая карта, графики по неделям и часам, рекорды и итоги месяца.') }}</p>
+      <a class="btn gold lg" href="{{ url_for('premium.pricing') }}">👑 {{ _('Открыть Premium') }}</a>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="stats-inner" {{ 'aria-hidden=true' if locked }}>
+    <div class="tiles" data-stagger>
+      <div class="tile"><span class="t-emo">📅</span><span class="t-label">{{ _('Занятий в этом месяце') }}</span><b class="t-value">{{ d.month.this.n }}</b>{{ delta(d.month.this.n, d.month.last.n) }}</div>
+      <div class="tile"><span class="t-emo">⏱️</span><span class="t-label">{{ _('Часов в этом месяце') }}</span><b class="t-value">{{ d.month.this.hours }}</b>{{ delta(d.month.this.hours, d.month.last.hours) }}</div>
+      <div class="tile"><span class="t-emo">🏆</span><span class="t-label">{{ _('Лучшая неделя') }}</span><b class="t-value">{{ d.records.best_week }}</b><span class="delta flat">{{ pl(d.records.best_week, 'занятие') }}</span></div>
+      <div class="tile"><span class="t-emo">🔥</span><span class="t-label">{{ _('Самая длинная серия') }}</span><b class="t-value">{{ d.records.best_streak }}</b><span class="delta flat">{{ pl(d.records.best_streak, 'неделя') }}</span></div>
+      <div class="tile"><span class="t-emo">⚡</span><span class="t-label">{{ _('Рекорд за день') }}</span><b class="t-value">{{ d.records.best_day }}</b><span class="delta flat">{{ pl(d.records.best_day, 'занятие') }}</span></div>
+      <div class="tile"><span class="t-emo">🕐</span><span class="t-label">{{ _('Любимое время') }}</span><b class="t-value">{{ d.records.fav_hour or '—' }}</b><span class="delta flat">{{ _('активных дней: {n}', n=d.records.active_days) }}</span></div>
+    </div>
+
+    <section class="card section" data-reveal>
+      <div class="card-head"><h3>{{ icon('calendar') }} {{ _('Тепловая карта · 26 недель') }}</h3><span class="count">{{ d.total }} {{ pl(d.total, 'занятие') }}</span></div>
+      <div class="heat-wrap">
+        <div class="heat" role="img" aria-label="{{ _('Тепловая карта посещений за 26 недель') }}">
+          {% for m in d.months %}<span class="hm" style="grid-column: {{ m.col + 2 }}">{{ MONTHS[m.month - 1]|tr }}</span>{% endfor %}
+          {% for wd in ['Пн', 'Ср', 'Пт'] %}<span class="hd" style="grid-row: {{ loop.index0 * 2 + 2 }}">{{ wd|tr }}</span>{% endfor %}
+          {% for col in d.heat %}{% set ci = loop.index0 %}{% for c in col %}<span class="cell l{{ c.lvl }} {{ 'future' if c.future }}" style="grid-column: {{ ci + 2 }}; grid-row: {{ loop.index0 + 2 }}"{% if not c.future %} tabindex="0" data-tip="{{ c.n }} {{ pl(c.n, 'занятие') }}" data-tip-sub="{{ c.date.strftime('%d.%m.%Y') }}"{% endif %}></span>{% endfor %}{% endfor %}
+        </div>
+      </div>
+      <div class="heat-legend" aria-hidden="true">{{ _('меньше') }} <span class="cell" style="background:var(--heat-0)"></span><span class="cell" style="background:var(--heat-1)"></span><span class="cell" style="background:var(--heat-2)"></span><span class="cell" style="background:var(--heat-3)"></span> {{ _('больше') }}</div>
+    </section>
+
+    <div class="grid-2 section">
+      <section class="card" data-reveal>
+        <div class="card-head"><h3>{{ icon('activity') }} {{ _('Занятий по неделям') }}</h3><span class="count">{{ _('12 недель') }}</span></div>
+        <div class="colchart">
+          {% for w in d.trend %}<span class="c {{ 'now' if w.now }}" tabindex="0" data-tip="{{ w.n }} {{ pl(w.n, 'занятие') }}" data-tip-sub="{{ _('Неделя с') }} {{ w.mon.strftime('%d.%m') }}{{ ' · ' ~ _('текущая') if w.now }}">{% if w.peak %}<span class="lbl" style="--p: {{ w.pct }}">{{ w.n }}</span>{% endif %}<i data-w style="--w: {{ w.pct }}%"></i></span>{% endfor %}
+        </div>
+        <div class="col-axis">{% for w in d.trend %}<span>{{ w.mon.strftime('%d.%m') if loop.index0 % 3 == 0 or w.now else '' }}</span>{% endfor %}</div>
+        <details class="table-view"><summary>{{ _('Показать таблицей') }}</summary>
+          <table><tr><th>{{ _('Неделя с') }}</th><th>{{ _('Занятий') }}</th></tr>{% for w in d.trend %}<tr><td>{{ w.mon.strftime('%d.%m.%Y') }}</td><td>{{ w.n }}</td></tr>{% endfor %}</table></details>
+      </section>
+
+      <section class="card" data-reveal>
+        <div class="card-head"><h3>{{ icon('clock') }} {{ _('Во сколько ты тренируешься') }}</h3></div>
+        <div class="colchart">
+          {% for h in d.by_hour %}<span class="c" tabindex="0" data-tip="{{ h.n }} {{ pl(h.n, 'занятие') }}" data-tip-sub="{{ '%02d:00'|format(h.h) }}–{{ '%02d:00'|format(h.h + 1) }}">{% if h.peak %}<span class="lbl" style="--p: {{ h.pct }}">{{ h.n }}</span>{% endif %}<i data-w style="--w: {{ h.pct }}%"></i></span>{% endfor %}
+        </div>
+        <div class="col-axis">{% for h in d.by_hour %}<span>{{ h.h if h.h % 3 == 1 else '' }}</span>{% endfor %}</div>
+        <details class="table-view"><summary>{{ _('Показать таблицей') }}</summary>
+          <table><tr><th>{{ _('Час') }}</th><th>{{ _('Занятий') }}</th></tr>{% for h in d.by_hour %}<tr><td>{{ '%02d:00'|format(h.h) }}</td><td>{{ h.n }}</td></tr>{% endfor %}</table></details>
+      </section>
+    </div>
+
+    <div class="grid-2 section">
+      <section class="card" data-reveal>
+        <div class="card-head"><h3>{{ icon('target') }} {{ _('Любимые занятия') }}</h3></div>
+        {% if d.by_type %}
+        <div class="hbars">
+          {% for t in d.by_type %}
+          <div class="hbar" tabindex="0" data-tip="{{ t.n }} {{ pl(t.n, 'занятие') }}" data-tip-sub="{{ t.name|tr }}">
+            <span class="hb-name">{{ t.name|cicon }} {{ t.name|tr }}</span>
+            <span class="hb-track"><i data-w style="--w: {{ t.pct }}%"></i></span>
+            <span class="hb-n">{{ t.n }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}<p class="sub">{{ _('Пока нет посещённых занятий.') }}</p>{% endif %}
+      </section>
+
+      <section class="card" data-reveal>
+        <div class="card-head"><h3>{{ icon('calendar') }} {{ _('Дни недели') }}</h3></div>
+        <div class="colchart">
+          {% for w in d.by_wd %}<span class="c" tabindex="0" data-tip="{{ w.n }} {{ pl(w.n, 'занятие') }}" data-tip-sub="{{ w.wd|tr }}">{% if w.peak %}<span class="lbl" style="--p: {{ w.pct }}">{{ w.n }}</span>{% endif %}<i data-w style="--w: {{ w.pct }}%"></i></span>{% endfor %}
+        </div>
+        <div class="col-axis">{% for w in d.by_wd %}<span>{{ w.wd|tr }}</span>{% endfor %}</div>
+        <details class="table-view"><summary>{{ _('Показать таблицей') }}</summary>
+          <table><tr><th>{{ _('День') }}</th><th>{{ _('Занятий') }}</th></tr>{% for w in d.by_wd %}<tr><td>{{ w.wd|tr }}</td><td>{{ w.n }}</td></tr>{% endfor %}</table></details>
+      </section>
+    </div>
+
+    <section class="card section" data-reveal>
+      <div class="card-head"><h3>{{ icon('award') }} {{ _('Итоги') }}</h3></div>
+      <ul class="facts">
+        <li><i>🗓️</i><div><small>{{ _('Первая тренировка') }}</small><b>{{ d.records.first.strftime('%d.%m.%Y') if d.records.first else '—' }}</b></div></li>
+        <li><i>⏱️</i><div><small>{{ _('Всего в зале') }}</small><b>{{ d.records.hours }}</b> <em>{{ pl(d.records.hours|round|int, 'час') }}</em></div></li>
+        <li><i>❄️</i><div><small>{{ _('Заморозок использовано за всё время') }}</small><b>{{ s.frozen }}</b></div></li>
+        <li><i>🧪</i><div><small>{{ _('Дисциплин в этом месяце') }}</small><b>{{ d.month.this.types }}</b> <em>{{ _('в прошлом: {n}', n=d.month.last.types) }}</em></div></li>
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

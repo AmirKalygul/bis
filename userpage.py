@@ -2,7 +2,7 @@
 from collections import Counter
 from datetime import date, datetime, timedelta
 
-from flask import Blueprint, g, render_template
+from flask import Blueprint, g, render_template, request
 
 import booking
 import game
@@ -14,10 +14,12 @@ bp = Blueprint("profile", __name__)
 
 WEEKS = 8
 XP_PER_CLASS, XP_NEW_TYPE, XP_PER_ACH, XP_WEEK3, XP_EARLY_WEEK = 10, 5, 15, 30, 10
+FREEZES_PER_MONTH = 2  # Premium: столько пропущенных недель в месяц не обнуляют серию
 DAYPARTS = [(12, "Жаворонок", "🌅", "утренние занятия"),
             (17, "Дневной боец", "☀️", "дневные занятия"),
             (24, "Сова", "🌙", "вечерние занятия")]
-WD_FULL = ["понедельникам", "вторникам", "средам", "четвергам", "пятницам", "субботам", "воскресеньям"]
+WD_FULL = ["по понедельникам", "по вторникам", "по средам", "по четвергам", "по пятницам",
+           "по субботам", "по воскресеньям"]
 
 
 def _parse(s):
@@ -28,9 +30,10 @@ def _monday(d):
     return d - timedelta(days=d.weekday())
 
 
-def week_streak(days, today):
-    """Сколько недель подряд (включая текущую, если уже были занятия) есть хотя бы одно занятие."""
-    weeks = {_monday(d) for d in days}
+def week_streak(weeks, today):
+    """Сколько недель подряд (включая текущую, если уже были занятия) есть занятия. weeks — понедельники."""
+    if not isinstance(weeks, set):
+        weeks = {_monday(d) for d in weeks}
     cur = _monday(today)
     if cur not in weeks:
         cur -= timedelta(days=7)  # текущая неделя ещё может «догнаться»
@@ -41,16 +44,33 @@ def week_streak(days, today):
     return streak
 
 
-def best_week_streak(days):
+def best_week_streak(weeks):
     """Лучшая серия недель подряд за всё время (полученное не пропадает при перерыве)."""
-    weeks = sorted({_monday(d) for d in days})
+    if not isinstance(weeks, set):
+        weeks = {_monday(d) for d in weeks}
     best = run = 0
     prev = None
-    for w in weeks:
+    for w in sorted(weeks):
         run = run + 1 if prev is not None and w - prev == timedelta(days=7) else 1
         best = max(best, run)
         prev = w
     return best
+
+
+def frozen_weeks(weeks, today, premium_periods):
+    """Недели без занятий, которые «заморозил» Premium: не больше FREEZES_PER_MONTH в месяц,
+    только между первой тренировкой и прошлой неделей, и только если в ту неделю был Premium."""
+    if not weeks or not premium_periods:
+        return set()
+    frozen, used = set(), Counter()
+    w, last = min(weeks), _monday(today) - timedelta(days=7)
+    while w <= last:
+        if w not in weeks and used[(w.year, w.month)] < FREEZES_PER_MONTH \
+                and plans.premium_at(premium_periods, f"{w.isoformat()} 12:00"):
+            frozen.add(w)
+            used[(w.year, w.month)] += 1
+        w += timedelta(days=7)
+    return frozen
 
 
 def top(counter):
@@ -75,8 +95,8 @@ def client_stats(conn, user_id, now=None):
 
 
 def stats_from_rows(rows, now=None, premium_periods=(), bonus=0):
-    """Статистика из истории записей. premium_periods — периоды Premium (x1.5 XP за занятия),
-    bonus — бонусный XP (сундуки, подтверждение почты, покупка Premium)."""
+    """Статистика из истории записей. premium_periods — периоды Premium (x1.5 XP за занятия,
+    заморозка серии), bonus — бонусный XP (сундуки, подтверждение почты, покупка Premium, дуэли)."""
     now = now or datetime.now()
     now_s = booking.now_str(now)
     done = [r for r in rows if r["starts_at"] <= now_s]
@@ -100,20 +120,26 @@ def stats_from_rows(rows, now=None, premium_periods=(), bonus=0):
         p = hours.most_common(1)[0][0]
         part = {"name": p[1], "icon": p[2], "text": p[3]}
 
-    # активность по неделям (последние WEEKS недель, текущая — последняя)
+    # серия недель; Premium «замораживает» до двух пропущенных недель в месяц
+    weeks = {_monday(d) for d in dates}
+    frozen = frozen_weeks(weeks, now.date(), premium_periods)
+    streak = week_streak(weeks | frozen, now.date())
+    best = best_week_streak(weeks | frozen)
     cur_mon = _monday(now.date())
+    freezes_month = sum(1 for w in frozen if (w.year, w.month) == (now.year, now.month))
+
+    # активность по неделям (последние WEEKS недель, текущая — последняя)
     per_week = Counter(_monday(d) for d in dates)
     bars = []
     for i in range(WEEKS - 1, -1, -1):
         m = cur_mon - timedelta(days=7 * i)
-        bars.append({"label": m.strftime("%d.%m"), "n": per_week.get(m, 0), "now": i == 0})
+        bars.append({"label": m.strftime("%d.%m"), "n": per_week.get(m, 0), "now": i == 0,
+                     "frozen": m in frozen})
     peak = max([b["n"] for b in bars] + [1])
     for b in bars:
         b["h"] = int(b["n"] / peak * 100)
 
     count = len(done)
-    streak = week_streak(dates, now.date())
-    best = best_week_streak(dates)
     variety = len(classes)
     hours_of = [_parse(r["starts_at"]).hour for r in done]
     early_cnt = sum(1 for h in hours_of if h < 10)
@@ -167,11 +193,13 @@ def stats_from_rows(rows, now=None, premium_periods=(), bonus=0):
         "daypart": part, "bars": bars, "variety": variety,
         "ach": [dict(icon=a, title=b, text=c, got=d) for a, b, c, d in ach],
         "ach_got": ach_got, "best_streak": best, "xp": xp,
+        "frozen": len(frozen), "freezes_month": freezes_month,
         "quests": quests, "quests_done": sum(1 for q in quests if q["done"]),
         "week_n": len(this_week),
+        "week_done": sum(1 for r in done if cur_mon <= _parse(r["starts_at"]).date() < wk_end),
         "next": upcoming[0] if upcoming else None, "upcoming": len(upcoming),
         "recent": list(reversed(done[-3:])),
-        "rows": rows,
+        "rows": rows, "done": done,
     }
 
 
@@ -205,56 +233,94 @@ def admin_stats(conn):
     return {k: r.fetchone()[0] for k, r in zip(keys, res)}
 
 
-def leaderboard(conn, now=None):
-    """Рейтинг студентов: по XP за всё время и по занятиям на этой неделе."""
+# у старых записей без ника вместо него id<номер> — ссылки на профиль всё равно работают
+USER_CARD_COLS = ("id, name, COALESCE(handle, 'id' || id) AS handle, role, title, frame, banner, effect, "
+                  "last_seen")
+
+
+def build_entries(users, bookings, subs, bonus, now=None):
+    """Карточки игроков (уровень, XP, лига, стиль) из сырых строк. users — {id: row}."""
     now = now or datetime.now()
-    users, bookings, subs, bonus = batch(conn, [
-        ("SELECT id, name, title, frame FROM users WHERE role = 'client'", ()),
-        (BOOKING_ROWS_SQL.format(extra=""), ()),
-        ("SELECT user_id, starts_at, ends_at FROM subscriptions", ()),
-        ("SELECT user_id, SUM(amount) AS xp FROM bonus_xp GROUP BY user_id", ()),
-    ])
-    users = {r["id"]: r for r in users.fetchall()}
     by_user = {uid: [] for uid in users}
-    for r in bookings.fetchall():
+    for r in bookings:
         if r["user_id"] in by_user:
             by_user[r["user_id"]].append(r)
     pers = {}
-    for r in subs.fetchall():
+    for r in subs:
         pers.setdefault(r["user_id"], []).append((r["starts_at"], r["ends_at"]))
-    bonus = {r["user_id"]: r["xp"] for r in bonus.fetchall()}
+    bonus = {r["user_id"]: r["xp"] for r in bonus}
     now_s = now.strftime(plans.FMT)
-    entries = []
+    out = {}
     for uid, rows in by_user.items():
         p = pers.get(uid, [])
         premium = any(s <= now_s < e for s, e in p)
         st = stats_from_rows(rows, now, p, bonus.get(uid, 0))
-        entries.append({"id": uid, "name": users[uid]["name"], "xp": st["xp"], "count": st["count"],
-                        "level": st["level"], "week": st["week_n"], "league": st["league"],
-                        "premium": premium, **game.user_style(users[uid], st, premium)})
+        u = users[uid]
+        out[uid] = {"id": uid, "name": u["name"], "handle": u["handle"], "xp": st["xp"],
+                    "count": st["count"], "level": st["level"], "week": st["week_n"],
+                    "week_done": st["week_done"], "streak": st["streak"], "league": st["league"],
+                    "premium": premium, "online": is_online(u["last_seen"], now), "stats": st,
+                    **game.user_style(u, st, premium)}
+    return out
 
-    def rank(key):
-        ordered = sorted(entries, key=lambda e: (-e[key], e["name"].lower()))
+
+def is_online(last_seen, now=None):
+    if not last_seen:
+        return False
+    now = now or datetime.now()
+    return now - datetime.strptime(last_seen[:16], booking.FMT) < timedelta(minutes=5)
+
+
+def leaderboard(conn, now=None, friends_of=None):
+    """Рейтинг студентов: по XP за всё время и по занятиям на этой неделе.
+    friends_of=id: в ответе ещё и рейтинг среди друзей этого пользователя."""
+    now = now or datetime.now()
+    stmts = [
+        (f"SELECT {USER_CARD_COLS} FROM users WHERE role = 'client'", ()),
+        (BOOKING_ROWS_SQL.format(extra=""), ()),
+        ("SELECT user_id, starts_at, ends_at FROM subscriptions", ()),
+        ("SELECT user_id, SUM(amount) AS xp FROM bonus_xp GROUP BY user_id", ()),
+    ]
+    if friends_of is not None:
+        stmts.append(("SELECT CASE WHEN requester_id = ? THEN addressee_id ELSE requester_id END "
+                      "FROM friendships WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)",
+                      (friends_of, friends_of, friends_of)))
+    res = batch(conn, stmts)
+    users = {r["id"]: r for r in res[0].fetchall()}
+    entries = list(build_entries(users, res[1].fetchall(), res[2].fetchall(), res[3].fetchall(), now).values())
+
+    def rank(key, pool):
+        ordered = sorted(pool, key=lambda e: (-e[key], e["name"].lower()))
         out = []
         for e in ordered:
-            better = sum(1 for o in entries if o[key] > e[key])
-            tie = sum(1 for o in entries if o[key] == e[key]) > 1
+            better = sum(1 for o in pool if o[key] > e[key])
+            tie = sum(1 for o in pool if o[key] == e[key]) > 1
             out.append(dict(e, rank=better + 1, tie=tie))
         return out
-    return {"xp": [e for e in rank("xp")], "week": rank("week")}
+    boards = {"xp": rank("xp", entries), "week": rank("week", entries)}
+    if friends_of is not None:
+        ids = {r[0] for r in res[4].fetchall()} | {friends_of}
+        boards["friends"] = rank("xp", [e for e in entries if e["id"] in ids])
+    return boards
 
 
 @bp.route("/leaderboard")
 @login_required
 def leaderboard_page():
-    boards = leaderboard(get_db())
     me = g.user["id"]
+    boards = leaderboard(get_db(), friends_of=me)
+    tab = request.args.get("tab", "xp")
+    if tab not in boards:
+        tab = "xp"
     view = {}
-    for key in ("xp", "week"):
-        rows = [e for e in boards[key] if e[key] > 0]
+    for key in boards:
+        score = "week" if key == "week" else "xp"
+        rows = [e for e in boards[key] if e[score] > 0 or key == "friends"]
         mine = next((e for e in boards[key] if e["id"] == me), None)
-        view[key] = {"top": rows[:10], "mine": mine if mine and mine not in rows[:10] else None}
-    return render_template("leaderboard.html", board=view, me=me)
+        view[key] = {"top": rows[:20], "score": score,
+                     "mine": mine if mine and mine not in rows[:20] else None}
+    podium = [e for e in boards["xp"] if e["xp"] > 0][:3]
+    return render_template("leaderboard.html", board=view, tab=tab, me=me, podium=podium)
 
 
 @bp.route("/profile")
@@ -269,11 +335,11 @@ def profile():
         h = game.hud()
         d = h["data"]
         ctx["s"] = d["stats"]
-        ctx["titles"], ctx["frames"] = game.cosmetics(d["stats"], d["premium"])
+        ctx["looks"] = game.cosmetics(d["stats"], d["premium"])
         ctx["sub"] = {"active": d["premium"], "until": plans.fmt_ru(d["premium_until"]),
                       "had": bool(d["periods"])}
-        ctx["cur_title"] = g.user["title"]
-        ctx["cur_frame"] = g.user["frame"] or "none"
+        ctx["cur"] = {"title": g.user["title"] or "", "frame": g.user["frame"] or "none",
+                      "banner": g.user["banner"] or "violet", "effect": g.user["effect"] or "none"}
         board = leaderboard(conn)["xp"]
         mine = next((e for e in board if e["id"] == g.user["id"]), None)
         ctx["rank"] = mine["rank"] if mine and mine["xp"] > 0 else None

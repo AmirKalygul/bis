@@ -1,7 +1,12 @@
+import os
 import sys
 from pathlib import Path
 
 import pytest
+
+# тесты никогда не ходят в облачную базу из .env (load_dotenv не перезаписывает уже заданные переменные)
+os.environ["TURSO_DATABASE_URL"] = ""
+os.environ["TURSO_AUTH_TOKEN"] = ""
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 

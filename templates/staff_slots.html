@@ -1,40 +1,60 @@
 {% extends "app_layout.html" %}
+{% from "_macros.html" import icon, meter, avatar, empty %}
 {% block title %}{{ title }} · FitnessIT{% endblock %}
 {% block content %}
-<div class="page-head"><div><span class="kicker">{{ "Панель администратора" if admin else "Панель тренера" }}</span><h2>{{ title }}</h2></div></div>
-{% if admin %}
-<form class="filters" method="post" action="{{ url_for('staff.create_slot') }}">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Тип
-    <select name="class_type_id">{% for t in types %}<option value="{{ t['id'] }}">{{ t['name'] }} ({{ t['duration_min'] }} мин)</option>{% endfor %}</select></label>
-  <label>Тренер
-    <select name="trainer_id">{% for t in trainers %}<option value="{{ t['id'] }}">{{ t['name'] }}</option>{% endfor %}</select></label>
-  <label>Зал
-    <select name="hall_id">{% for h in halls %}<option value="{{ h['id'] }}">{{ h['name'] }}</option>{% endfor %}</select></label>
-  <label>Дата <input type="date" name="date" required></label>
-  <label>Время <input type="time" name="time" required></label>
-  <label>Мест <input type="number" name="capacity" min="1" max="200" placeholder="по умолчанию"></label>
-  <button type="submit">Создать занятие</button>
-</form>
-{% endif %}
-<div class="slots">
-{% for s in slots %}
-  <div class="slot stacked {{ 'cancelled' if s.status == 'cancelled' }}" style="--h: {{ s.class_name|chue }}">
-    <div class="row">
-      <i class="emoji">{{ s.class_name|cicon }}</i>
-      <div class="time">{{ s.starts_at }}</div>
-      <div class="info"><b>{{ s.class_name }}</b><small>{{ s.trainer_name }}{% if s.hall_name %} · {{ s.hall_name }}{% endif %}</small></div>
-      <div class="seats">{{ s.people|length }} / {{ s.capacity }}{{ ' · отменено' if s.status == 'cancelled' }}</div>
-      {% if admin and s.status == 'active' %}
-      <form method="post" action="{{ url_for('staff.cancel_slot', slot_id=s.id) }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="ghost" type="submit">Отменить занятие</button></form>
-      {% endif %}
-    </div>
-    {% if s.people %}<div class="people">{% for p in s.people %}<span>{{ p['name'] }} · {{ p['email'] }}</span>{% endfor %}</div>{% endif %}
+{% set WD = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'] %}
+<section class="page-head">
+  <div>
+    <span class="kicker">{{ _('Панель администратора') if admin else _('Панель тренера') }}</span>
+    <h1>{{ title }}</h1>
+    <p class="sub">{{ total }} {{ pl(total, 'занятие') }} {{ _('впереди') }} · {{ people }} {{ _('записей') }}</p>
   </div>
+</section>
+
+{% if admin %}
+<section class="card" style="margin-bottom:8px">
+  <div class="card-head"><h3>{{ icon('plus') }} {{ _('Новое занятие') }}</h3></div>
+  <form class="admin-form" method="post" action="{{ url_for('staff.create_slot') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div><label for="a-type">{{ _('Тип') }}</label>
+      <select id="a-type" name="class_type_id">{% for t in types %}<option value="{{ t['id'] }}">{{ t['name']|cicon }} {{ t['name']|tr }} ({{ t['duration_min'] }} {{ _('мин') }})</option>{% endfor %}</select></div>
+    <div><label for="a-trainer">{{ _('Тренер') }}</label>
+      <select id="a-trainer" name="trainer_id">{% for t in trainers %}<option value="{{ t['id'] }}">{{ t['name']|pname }}</option>{% endfor %}</select></div>
+    <div><label for="a-hall">{{ _('Зал') }}</label>
+      <select id="a-hall" name="hall_id">{% for h in halls %}<option value="{{ h['id'] }}">{{ h['name']|tr }}</option>{% endfor %}</select></div>
+    <div><label for="a-date">{{ _('Дата') }}</label><input id="a-date" type="date" name="date" required></div>
+    <div><label for="a-time">{{ _('Время') }}</label><input id="a-time" type="time" name="time" required></div>
+    <div><label for="a-cap">{{ _('Мест') }}</label><input id="a-cap" type="number" name="capacity" min="1" max="200" placeholder="{{ _('по умолчанию') }}"></div>
+    <button type="submit" class="btn">{{ icon('plus') }} {{ _('Создать') }}</button>
+  </form>
+</section>
+{% endif %}
+
+{% for day in days %}
+<section class="day-group">
+  <h3>{{ WD[day.weekday]|tr }}, {{ day.label }} <span class="count">{{ day.slots|length }}</span></h3>
+  <div class="stack" style="gap:10px">
+  {% for s in day.slots %}
+    <article class="staff-slot" style="--h: {{ s.class_name|chue }}">
+      <div class="ss-top">
+        <div class="slot-time"><b>{{ s.starts_at[11:] }}</b><small>{{ s.ends_at[11:] }}</small></div>
+        <span class="slot-ico" aria-hidden="true">{{ s.class_name|cicon }}</span>
+        <div class="slot-main"><h3>{{ s.class_name|tr }}</h3><p class="slot-meta"><span>{{ icon('user') }}{{ s.trainer_name|pname }}</span>{% if s.hall_name %}<span>{{ icon('pin') }}{{ s.hall_name|tr }}</span>{% endif %}</p></div>
+        <div class="seats"><span><b>{{ s.people|length }}</b> / {{ s.capacity }}</span>{{ meter(s.fill, 'thin') }}</div>
+        {% if admin and s.status == 'active' %}
+        <form method="post" action="{{ url_for('staff.cancel_slot', slot_id=s.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn danger xs" type="submit">{{ _('Отменить занятие') }}</button></form>
+        {% elif s.status == 'cancelled' %}<span class="chip danger">{{ _('отменено') }}</span>{% endif %}
+      </div>
+      {% if s.people %}
+      <div class="people-chips">{% for p in s.people %}<span>{{ avatar(p['name'], 'none', 'xs') }}{{ p['name'] }} <small>{{ p['email'] }}</small></span>{% endfor %}</div>
+      {% endif %}
+    </article>
+  {% endfor %}
+  </div>
+</section>
 {% else %}
-  <p class="sub">Занятий нет.</p>
+<div class="card">{{ empty('🗓️', _('Занятий нет.')) }}</div>
 {% endfor %}
-</div>
 {% endblock %}

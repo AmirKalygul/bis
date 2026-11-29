@@ -10,6 +10,7 @@ import game
 import plans
 from auth import login_required, verified_required
 from db import get_db
+from i18n import _
 from roles import roles_required
 
 bp = Blueprint("premium", __name__)
@@ -45,19 +46,19 @@ def validate_card(form, now=None):
     exp = form.get("exp", "").strip()
     cvc = form.get("cvc", "").strip()
     if not 13 <= len(number) <= 19 or not luhn_ok(number):
-        return "Номер карты некорректный. Для демо подойдёт 4242 4242 4242 4242.", None
+        return _("Номер карты некорректный. Для демо подойдёт 4242 4242 4242 4242."), None
     if not name or len(name) > 60:
-        return "Укажи имя владельца карты.", None
+        return _("Укажи имя владельца карты."), None
     m = re.match(r"^(\d{2})\s*/\s*(\d{2})$", exp)
     if not m or not 1 <= int(m.group(1)) <= 12:
-        return "Срок действия в формате ММ/ГГ.", None
+        return _("Срок действия в формате ММ/ГГ."), None
     month, year = int(m.group(1)), 2000 + int(m.group(2))
     if (year, month) < (now.year, now.month):
-        return "Срок действия карты истёк.", None
+        return _("Срок действия карты истёк."), None
     if not re.fullmatch(r"\d{3,4}", cvc):
-        return "CVC — 3 цифры на обороте карты.", None
+        return _("CVC — 3 цифры на обороте карты."), None
     if number == DECLINED_CARD:
-        return "Банк отклонил платёж: недостаточно средств (тестовая карта).", None
+        return _("Банк отклонил платёж: недостаточно средств (тестовая карта)."), None
     return None, number[-4:]
 
 
@@ -80,9 +81,10 @@ def activate(conn, user_id, code, last4, now=None):
 @login_required
 def pricing():
     h = game.hud()
-    return render_template("premium.html", plans_list=plans.all_plans(),
+    return render_template("premium.html", plans_list=plans.all_plans(), perks=plans.PERKS,
                            limit=plans.FREE_WEEKLY_LIMIT, mult=plans.PREMIUM_XP_MULT,
-                           until=plans.fmt_ru(h["premium_until"]) if h else None)
+                           until=plans.fmt_ru(h["premium_until"]) if h else None,
+                           looks=game.cosmetics(h["data"]["stats"], True) if h else None)
 
 
 @bp.route("/premium/checkout/<code>", methods=("GET", "POST"))
@@ -106,7 +108,7 @@ def checkout(code):
         else:
             sub_id = activate(get_db(), g.user["id"], code, last4)
             return redirect(url_for("premium.success", sub_id=sub_id))
-    return render_template("checkout.html", plan=plan, form=form)
+    return render_template("checkout.html", plan=plan, form=form, perks=plans.PERKS)
 
 
 @bp.route("/premium/success/<int:sub_id>")

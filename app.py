@@ -1,5 +1,7 @@
 import os
 import secrets
+import time
+from datetime import timedelta
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -9,14 +11,31 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 import auth
 import db
 import game
+import i18n
+import insights
 import premium
-import userpage
 import schedule
+import social
 import staff
+import userpage
 from extensions import csrf, limiter
+from i18n import _
 
 load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent
+
+# Сервер PythonAnywhere живёт по UTC, а расписание и «сегодня» — по времени Алматы (UTC+5).
+# Без этого занятие в 08:00 считалось бы «ещё не начавшимся» до 13:00.
+# POSIX-строка не зависит от версии базы часовых поясов на сервере. На Windows (tzset нет) не трогаем.
+if hasattr(time, "tzset"):
+    os.environ["TZ"] = os.environ.get("APP_TZ") or "<+05>-5"
+    time.tzset()
+
+# Иконка и цвет (оттенок HSL) каждого типа занятий
+ICONS = {"Йога": "🧘", "Кроссфит": "🔥", "Силовая тренировка": "🏋️", "Кардио": "🏃",
+         "Пилатес": "🤸", "Стретчинг": "🌿", "Бокс": "🥊", "Зумба": "💃", "HIIT": "⚡"}
+HUES = {"Йога": 160, "Кроссфит": 15, "Силовая тренировка": 265, "Кардио": 195,
+        "Пилатес": 320, "Стретчинг": 130, "Бокс": 0, "Зумба": 330, "HIIT": 45}
 
 
 def create_app(test_config=None):
@@ -37,6 +56,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE") == "1",  # включить за HTTPS
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),  # «запомнить меня» на телефоне
         MAX_CONTENT_LENGTH=64 * 1024,
         # облачная база Turso; пусто — локальный файл SQLite
         TURSO_DATABASE_URL=os.environ.get("TURSO_DATABASE_URL", ""),
@@ -59,50 +79,56 @@ def create_app(test_config=None):
     csrf.init_app(app)
     limiter.init_app(app)
     db.init_app(app)
+    i18n.init_app(app)
     app.register_blueprint(auth.bp)
     app.register_blueprint(schedule.bp)
     app.register_blueprint(staff.bp)
     app.register_blueprint(userpage.bp)
     app.register_blueprint(premium.bp)
+    app.register_blueprint(social.bp)
+    app.register_blueprint(insights.bp)
     game.init_app(app)
 
-    ICONS = {"Йога": "🧘", "Кроссфит": "🔥", "Силовая тренировка": "🏋️", "Кардио": "🏃",
-             "Пилатес": "🤸", "Стретчинг": "🌿", "Бокс": "🥊", "Зумба": "💃", "HIIT": "⚡"}
-    HUES = {"Йога": 160, "Кроссфит": 15, "Силовая тренировка": 265, "Кардио": 195,
-            "Пилатес": 320, "Стретчинг": 130, "Бокс": 0, "Зумба": 330, "HIIT": 45}
-
     app.jinja_env.filters["cicon"] = lambda n: ICONS.get(n, "💪")
-    app.jinja_env.filters["chue"] = lambda n: HUES.get(n, 20)
+    app.jinja_env.filters["chue"] = lambda n: HUES.get(n, 270)
     app.jinja_env.filters["tenge"] = lambda n: f"{n:,}".replace(",", " ") + " ₸"
+    def person_name(name):
+        """«Тренер Алия» -> «Coach Алия» / «Жаттықтырушы Алия»: приставка переводится, имя остаётся."""
+        if name and name.startswith("Тренер "):
+            return f"{_('Тренер')} {name[7:]}"
+        return name
+
+    app.jinja_env.filters["pname"] = person_name
+    app.jinja_env.filters["hue"] = lambda s: sum(ord(c) * (i + 7) for i, c in enumerate(s or "")) % 360
+    app.jinja_env.filters["initials"] = lambda s: "".join(w[0] for w in (s or "?").split()[:2]).upper()
 
     @app.route("/")
     @auth.login_required
     def home():
         return schedule.render_schedule()
 
+    def error_page(code, text):
+        return render_template("error.html", code=code, text=text), code
+
     @app.errorhandler(403)
     def forbidden(_e):
-        return render_template("error.html", code=403, text="Нет доступа к этой странице."), 403
+        return error_page(403, _("Нет доступа к этой странице."))
 
     @app.errorhandler(404)
     def not_found(_e):
-        return render_template("error.html", code=404, text="Страница не найдена."), 404
+        return error_page(404, _("Страница не найдена."))
 
     @app.errorhandler(429)
     def too_many(_e):
-        return render_template(
-            "error.html", code=429, text="Слишком много попыток. Подождите минуту."
-        ), 429
+        return error_page(429, _("Слишком много попыток. Подождите минуту."))
 
     @app.errorhandler(400)
     def bad_request(_e):
-        return render_template(
-            "error.html", code=400, text="Некорректный запрос или устаревшая форма."
-        ), 400
+        return error_page(400, _("Некорректный запрос или устаревшая форма."))
 
     @app.errorhandler(500)
     def server_error(_e):
-        return render_template("error.html", code=500, text="Что-то пошло не так."), 500
+        return error_page(500, _("Что-то пошло не так."))
 
     return app
 

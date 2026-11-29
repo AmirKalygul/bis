@@ -1,0 +1,63 @@
+{% extends "app_layout.html" %}
+{% from "_macros.html" import avatar, uname, icon, empty %}
+{% block title %}{{ _('Чат') }} · FitnessIT{% endblock %}
+{% block content %}
+<div class="card chat-layout {{ 'has-chat' if chat }}">
+  <aside class="conv-list" aria-label="{{ _('Диалоги') }}">
+    <div class="cl-head"><h3>{{ icon('message') }} {{ _('Сообщения') }}</h3></div>
+    {% for c in convs %}
+    <a class="conv {{ 'on' if chat and chat.u['id'] == c.u['id'] }} {{ 'unread' if c.unread }}" href="{{ url_for('social.messages', handle=c.u['handle']) }}">
+      {{ avatar(c.u['name'], c.style.frame, 'md', c.premium, c.online) }}
+      <span class="c-txt">
+        <b>{{ uname(c.u['name'], c.style.effect) }}</b>
+        <small>{% if c.last %}{% if c.mine %}{{ _('Ты') }}: {% endif %}{{ c.last['body'][:60] }}{% else %}{{ _('Напиши первым 👋') }}{% endif %}</small>
+      </span>
+      <span class="c-side">
+        {% if c.last %}<span>{{ c.last['created_at'][11:16] }}</span>{% endif %}
+        {% if c.unread %}<b class="badge">{{ c.unread }}</b>{% endif %}
+      </span>
+    </a>
+    {% else %}
+    {{ empty('💬', _('Пока не с кем переписываться'), _('Писать можно друзьям. Добавь кого-нибудь — и начни чат.'), url_for('social.friends'), _('Найти друзей')) }}
+    {% endfor %}
+  </aside>
+
+  <section class="chat" {% if chat %}id="chat" data-handle="{{ chat.u['handle'] }}" data-seen="{{ chat.seen }}" data-gold="{{ '1' if chat.me_premium else '0' }}" data-other-gold="{{ '1' if chat.premium else '0' }}"{% endif %}>
+    {% if chat %}
+    <header class="chat-head">
+      <a class="icon-btn back-m" href="{{ url_for('social.messages') }}" aria-label="{{ _('Назад') }}">{{ icon('arrow-left') }}</a>
+      <a href="{{ url_for('social.user_profile', handle=chat.u['handle']) }}">{{ avatar(chat.u['name'], chat.style.frame, 'md', chat.premium, chat.online) }}</a>
+      <a class="h-txt" href="{{ url_for('social.user_profile', handle=chat.u['handle']) }}">
+        <b>{{ uname(chat.u['name'], chat.style.effect) }}</b>
+        <small class="{{ 'on' if chat.online }}">{{ ('● ' ~ _('в сети')) if chat.online else '@' ~ chat.u['handle'] }}</small>
+      </a>
+    </header>
+    <div class="chat-body" aria-live="polite">
+      {% if not chat.messages %}
+      <div class="chat-hello empty"><span class="e-ico">👋</span><h3>{{ _('Начни разговор') }}</h3><p>{{ _('Позови на тренировку или вызови на дуэль недели.') }}</p></div>
+      {% endif %}
+      <noscript>{% for m in chat.messages %}<div class="msg {{ 'mine' if m.mine }}">{{ m.body }}<span class="m-meta">{{ m.time }}</span></div>{% endfor %}</noscript>
+    </div>
+    <script type="application/json" id="chat-data">{{ chat.messages|tojson }}</script>
+    {% if chat.friend %}
+    <div class="stickers" aria-label="{{ _('Быстрые ответы') }}">
+      {% for st in ['💪', '🔥', '🏆', '👋', '😂', '⚔️'] %}<button type="button" data-sticker="{{ st }}">{{ st }}</button>{% endfor %}
+      <button type="button" data-sticker="{{ _('Идём на тренировку? 🏋️') }}" style="font-size:.8rem">{{ _('Идём на тренировку? 🏋️') }}</button>
+    </div>
+    <form class="chat-input" method="post" action="{{ url_for('social.send_form', handle=chat.u['handle']) }}" data-chat>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <textarea name="body" rows="1" maxlength="1000" placeholder="{{ _('Сообщение…') }}" aria-label="{{ _('Сообщение') }}" required></textarea>
+      <button type="submit" class="btn {{ 'gold' if chat.me_premium }}" aria-label="{{ _('Отправить') }}">{{ icon('send') }}</button>
+    </form>
+    {% else %}
+    <div class="chat-input" style="grid-template-columns:1fr; text-align:center">
+      <p class="sub">{{ _('Писать можно только друзьям.') }}</p>
+      <form method="post" action="{{ url_for('social.add_friend', uid=chat.u['id']) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm" type="submit">{{ icon('user-plus') }} {{ _('Добавить в друзья') }}</button></form>
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="chat-empty">{{ empty('💬', _('Выбери диалог'), _('Новые сообщения появляются сами, пока страница открыта.')) }}</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

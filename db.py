@@ -1,4 +1,5 @@
 """Подключение к базе. Локально — файл SQLite, в облаке — Turso (если задан TURSO_DATABASE_URL)."""
+import re
 import sqlite3
 from pathlib import Path
 
@@ -15,7 +16,12 @@ CREATE TABLE IF NOT EXISTS users (
     created_at     TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     email_verified INTEGER NOT NULL DEFAULT 0,
     title          TEXT,
-    frame          TEXT
+    frame          TEXT,
+    lang           TEXT,
+    handle         TEXT,
+    banner         TEXT,
+    effect         TEXT,
+    last_seen      TEXT
 );
 
 CREATE TABLE IF NOT EXISTS class_types (
@@ -45,7 +51,6 @@ CREATE TABLE IF NOT EXISTS slots (
     CHECK (ends_at > starts_at)
 );
 CREATE INDEX IF NOT EXISTS idx_slots_starts ON slots(starts_at);
-CREATE INDEX IF NOT EXISTS idx_slots_hall ON slots(hall_id, starts_at);
 
 CREATE TABLE IF NOT EXISTS bookings (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,7 +97,60 @@ CREATE TABLE IF NOT EXISTS bonus_xp (
     created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (user_id, day, kind)
 );
+
+-- друзья: заявка requester -> addressee; после принятия status = 'accepted'
+CREATE TABLE IF NOT EXISTS friendships (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester_id INTEGER NOT NULL REFERENCES users(id),
+    addressee_id INTEGER NOT NULL REFERENCES users(id),
+    status       TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted')),
+    created_at   TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (requester_id <> addressee_id),
+    UNIQUE (requester_id, addressee_id)
+);
+CREATE INDEX IF NOT EXISTS idx_friends_addr ON friendships(addressee_id, status);
+
+-- личные сообщения (только между друзьями)
+CREATE TABLE IF NOT EXISTS messages (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id    INTEGER NOT NULL REFERENCES users(id),
+    recipient_id INTEGER NOT NULL REFERENCES users(id),
+    body         TEXT    NOT NULL CHECK (length(body) BETWEEN 1 AND 1000),
+    created_at   TEXT    NOT NULL,
+    read_at      TEXT,
+    CHECK (sender_id <> recipient_id)
+);
+CREATE INDEX IF NOT EXISTS idx_msg_pair ON messages(sender_id, recipient_id, id);
+CREATE INDEX IF NOT EXISTS idx_msg_unread ON messages(recipient_id, read_at);
+
+-- дуэль недели: кто из двух друзей сходит на большее число занятий с понедельника по воскресенье
+CREATE TABLE IF NOT EXISTS duels (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    challenger_id INTEGER NOT NULL REFERENCES users(id),
+    opponent_id   INTEGER NOT NULL REFERENCES users(id),
+    week          TEXT    NOT NULL,
+    status        TEXT    NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending', 'accepted', 'declined')),
+    created_at    TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (challenger_id <> opponent_id),
+    UNIQUE (challenger_id, opponent_id, week)
+);
+CREATE INDEX IF NOT EXISTS idx_duels_opp ON duels(opponent_id, week);
 """
+
+# новые колонки users (добавляются в старые базы через migrate)
+USER_COLUMNS = {
+    "email_verified": "INTEGER NOT NULL DEFAULT 0",
+    "title": "TEXT",
+    "frame": "TEXT",
+    "lang": "TEXT",        # язык интерфейса: ru / kk / en
+    "handle": "TEXT",      # ник для поиска друзей и ссылки на профиль (/u/<handle>)
+    "banner": "TEXT",      # фон карточки профиля
+    "effect": "TEXT",      # эффект имени
+    "last_seen": "TEXT",   # для статуса «в сети»
+}
+
+HANDLE_RE = r"^[a-z0-9_.]{3,24}$"
 
 
 def use_turso():
@@ -125,6 +183,73 @@ def batch(conn, statements):
     return [conn.execute(sql, params) for sql, params in statements]
 
 
+class transaction:
+    """with transaction(conn): ... — много вставок одной транзакцией.
+    Для SQLite это одна запись на диск вместо сотни, для Turso — атомарность."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def __enter__(self):
+        self.conn.execute("BEGIN")
+        return self.conn
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None:
+            self.conn.execute("COMMIT")
+        else:
+            try:
+                self.conn.execute("ROLLBACK")
+            except Exception:
+                pass
+        return False
+
+
+def batch_chunks(conn, statements, size=100):
+    """Много однотипных запросов (вставка расписания и т. п.) пачками по size."""
+    out = []
+    for i in range(0, len(statements), size):
+        out += batch(conn, statements[i:i + size])
+    return out
+
+
+# ---------- ники ----------
+def _handle_base(email):
+    base = re.sub(r"[^a-z0-9_.]", "", email.split("@")[0].lower()).strip(".")[:20]
+    return base if len(base) >= 3 else (base + "fit")[:20]
+
+
+def _free_handle(base, taken):
+    handle, n = base, 1
+    while handle in taken:
+        n += 1
+        handle = f"{base[:20]}{n}"
+    return handle
+
+
+def unique_handle(conn, email):
+    """Свободный ник по email: aigerim.seitova@kbtu.kz -> aigerim.seitova (или aigerim.seitova2)."""
+    base = _handle_base(email)
+    taken = {r[0] for r in conn.execute(
+        "SELECT handle FROM users WHERE handle = ? OR handle LIKE ?", (base, base + "%"))}
+    return _free_handle(base, taken)
+
+
+def assign_handles(conn):
+    """Раздаёт ники тем, у кого их ещё нет (старые аккаунты, тестовые данные). Один запрос, если всё готово."""
+    rows = conn.execute("SELECT id, email, handle FROM users").fetchall()
+    taken = {r["handle"] for r in rows if r["handle"]}
+    todo = []
+    for r in rows:
+        if not r["handle"]:
+            h = _free_handle(_handle_base(r["email"]), taken)
+            taken.add(h)
+            todo.append(("UPDATE users SET handle = ? WHERE id = ?", (h, r["id"])))
+    if todo:
+        batch_chunks(conn, todo)
+    return len(todo)
+
+
 def close_db(_exc=None):
     conn = g.pop("db", None)
     if conn is not None:
@@ -136,18 +261,20 @@ def migrate(conn):
     scur, ucur = batch(conn, [("PRAGMA table_info(slots)", ()), ("PRAGMA table_info(users)", ())])
     cols = [r["name"] for r in scur.fetchall()]
     ucols = [r["name"] for r in ucur.fetchall()]
+    stmts = []
     if "hall_id" not in cols:
-        conn.execute("ALTER TABLE slots ADD COLUMN hall_id INTEGER REFERENCES halls(id)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_slots_hall ON slots(hall_id, starts_at)")
-
+        stmts.append(("ALTER TABLE slots ADD COLUMN hall_id INTEGER REFERENCES halls(id)", ()))
+    # индекс по hall_id — только здесь, после ALTER: в старой базе колонки ещё нет
+    stmts.append(("CREATE INDEX IF NOT EXISTS idx_slots_hall ON slots(hall_id, starts_at)", ()))
+    stmts += [(f"ALTER TABLE users ADD COLUMN {c} {USER_COLUMNS[c]}", ())
+              for c in USER_COLUMNS if c not in ucols]
     if "email_verified" not in ucols:
-        conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0")
         # аккаунты, созданные до появления подтверждения (демо, тренеры), считаем подтверждёнными
-        conn.execute("UPDATE users SET email_verified = 1")
-    if "title" not in ucols:
-        conn.execute("ALTER TABLE users ADD COLUMN title TEXT")
-    if "frame" not in ucols:
-        conn.execute("ALTER TABLE users ADD COLUMN frame TEXT")
+        stmts.append(("UPDATE users SET email_verified = 1", ()))
+    # уникальный индекс отдельно: SQLite не умеет ADD COLUMN ... UNIQUE
+    stmts.append(("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_handle ON users(handle)", ()))
+    batch(conn, stmts)
+    assign_handles(conn)
 
 
 def init_db():

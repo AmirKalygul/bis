@@ -1,50 +1,73 @@
 {% extends "app_layout.html" %}
+{% from "_macros.html" import avatar, uname, icon %}
 {% block title %}Premium · FitnessIT{% endblock %}
 {% block content %}
 <section class="prem-hero">
+  <span class="sparkles" aria-hidden="true"><i style="left:12%;top:20%"></i><i style="left:86%;top:16%;animation-delay:-1s"></i><i style="left:24%;top:70%;animation-delay:-.5s"></i><i style="left:76%;top:64%;animation-delay:-1.6s"></i></span>
+  <div class="crown-3d" aria-hidden="true">👑</div>
   <span class="kicker">FitnessIT Premium</span>
-  <h2>Тренируйся без лимитов.<br><span class="serif grad-gold">качайся в 1.5 раза быстрее</span></h2>
-  <p class="sub">Один тариф, три срока. Чем дольше — тем дешевле месяц.
-    {% if until %}<br><b class="gold-c">👑 У тебя Premium до {{ until }}.</b> Продление добавится к текущему сроку.{% endif %}</p>
+  <h1>{{ _('Тренируйся без лимитов.') }} <span class="grad-text">{{ _('Качайся в 1.5 раза быстрее.') }}</span></h1>
+  <p class="sub">{{ _('Один тариф, три срока. Чем дольше — тем дешевле месяц.') }}</p>
+  {% if until %}<span class="chip solid-gold">👑 {{ _('У тебя Premium до {date}. Продление добавится к текущему сроку.', date=until) }}</span>{% endif %}
 </section>
 
 <div class="plans">
   {% for p in plans_list %}
-  <article class="plan {{ 'best' if p.code == 'year' }}">
-    {% if p.code == 'year' %}<span class="ribbon">Хит · −{{ p.save }}%</span>{% elif p.save > 0 %}<span class="ribbon soft">−{{ p.save }}%</span>{% endif %}
-    <span class="plan-tag">{{ p.tag }}</span>
-    <h3>{{ p.name }}</h3>
+  <article class="card plan tilt {{ 'best spin-edge' if p.code == 'year' }}" data-reveal style="--i: {{ loop.index }}">
+    {% if p.code == 'year' %}<span class="ribbon chip solid-gold">{{ _('Хит') }} · −{{ p.save }}%</span>{% elif p.save > 0 %}<span class="ribbon chip gold">−{{ p.save }}%</span>{% endif %}
+    <span class="p-tag">{{ p.tag|tr }}</span>
+    <h3>{{ p.name|tr }}</h3>
     <div class="price">{{ p.price|tenge }}</div>
-    <small class="per">{{ p.per_month|tenge }} / месяц</small>
-    <ul class="perks">
-      <li>♾️ Безлимитная запись</li>
-      <li>⚡ x{{ mult }} XP за тренировки</li>
-      <li>🎁 2 сундука в день</li>
-      <li>👑 Золотая рамка и титул</li>
-      <li>⭐ +50 XP сразу после оплаты</li>
+    <span class="per">{{ p.per_month|tenge }} / {{ _('месяц') }}</span>
+    <ul class="perk-list">
+      {% for ic, title, hint in perks[:4] %}<li><span class="p-ico">{{ ic }}</span><span>{{ title|tr }}</span></li>{% endfor %}
+      <li><span class="p-ico">✨</span><span>{{ _('и ещё {n} преимуществ', n=perks|length - 4) }}</span></li>
     </ul>
     {% if g.user['role'] == 'client' %}
-    <a class="btn {{ 'gold' if p.code == 'year' }}" href="{{ url_for('premium.checkout', code=p.code) }}">{{ 'Продлить' if until else 'Выбрать' }}</a>
+    <a class="btn block {{ 'gold' if p.code == 'year' }}" href="{{ url_for('premium.checkout', code=p.code) }}">{{ _('Продлить') if until else _('Выбрать') }}</a>
     {% else %}
-    <button disabled>Только для студентов</button>
+    <button class="btn ghost block" disabled>{{ _('Только для студентов') }}</button>
     {% endif %}
   </article>
   {% endfor %}
 </div>
 
-<section class="box compare">
-  <h3>Free или Premium</h3>
+<section class="section">
+  <div class="section-head"><h2>{{ _('Что входит в Premium') }}</h2></div>
+  <div class="perk-grid" data-stagger>
+    {% for ic, title, hint in perks %}
+    <div class="perk"><span class="p-ico">{{ ic }}</span><div><b>{{ title|tr }}</b><small>{{ hint|tr }}</small></div></div>
+    {% endfor %}
+  </div>
+</section>
+
+{% if looks %}
+<section class="card section" data-reveal>
+  <div class="card-head"><h3>{{ icon('sparkles') }} {{ _('Эксклюзивная косметика Premium') }}</h3><span class="chip gold">👑</span></div>
+  <div class="showcase">
+    {% for f in looks.frame if f.premium %}<div class="sc-item">{{ avatar(g.user['name'], f.code, 'lg') }}<span>{{ f.name|tr }}</span></div>{% endfor %}
+    {% for b in looks.banner if b.premium %}<div class="sc-item"><span class="swatch bn bn-{{ b.code }}"></span><span>{{ b.name|tr }}</span></div>{% endfor %}
+    {% for e in looks.effect if e.premium %}<div class="sc-item"><span class="fx-prev uname fx-{{ e.code }}" style="font: 700 1.15rem var(--display); padding: 16px 0">{{ g.user['name'].split()[0] }}</span><span>{{ e.name|tr }}</span></div>{% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="card section" data-reveal>
+  <div class="card-head"><h3>{{ _('Free или Premium') }}</h3></div>
   <div class="cmp-wrap"><table class="cmp">
-    <thead><tr><th></th><th>Free</th><th class="gold-c">Premium</th></tr></thead>
+    <thead><tr><th></th><th>Free</th><th class="gold-text">Premium 👑</th></tr></thead>
     <tbody>
-      <tr><td>Записей в неделю</td><td>{{ limit }}</td><td>♾️ без лимита</td></tr>
-      <tr><td>XP за занятие</td><td>10</td><td>15</td></tr>
-      <tr><td>Ежедневные сундуки</td><td>1</td><td>2</td></tr>
-      <tr><td>Квесты, достижения, рейтинг</td><td>✓</td><td>✓</td></tr>
-      <tr><td>Золотая рамка и титул «Premium-атлет»</td><td>—</td><td>✓</td></tr>
-      <tr><td>Корона 👑 в рейтинге</td><td>—</td><td>✓</td></tr>
+      <tr><td>{{ _('Записей в неделю') }}</td><td>{{ limit }}</td><td class="p">♾️</td></tr>
+      <tr><td>{{ _('XP за занятие') }}</td><td>10</td><td class="p">15</td></tr>
+      <tr><td>{{ _('Ежедневные сундуки') }}</td><td>1</td><td class="p">2 · {{ _('золотые') }}</td></tr>
+      <tr><td>{{ _('Шанс легендарного дропа') }}</td><td>5%</td><td class="p">10%</td></tr>
+      <tr><td>{{ _('Заморозка серии') }}</td><td class="no">—</td><td class="p">{{ _('2 недели / месяц') }}</td></tr>
+      <tr><td>{{ _('Расширенная статистика') }}</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>{{ _('Анимированные рамки, баннеры, эффекты имени') }}</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>{{ _('Золотые сообщения в чате') }}</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>{{ _('Квесты, достижения, рейтинг, друзья, дуэли') }}</td><td class="yes">✓</td><td class="yes">✓</td></tr>
     </tbody>
   </table></div>
-  <small class="q-note">Это учебный проект: оплата демонстрационная, деньги не списываются.</small>
+  <small class="note">{{ _('Это учебный проект: оплата демонстрационная, деньги не списываются.') }}</small>
 </section>
 {% endblock %}

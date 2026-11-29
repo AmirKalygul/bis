@@ -8,7 +8,12 @@ CREATE TABLE users (
     created_at     TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     email_verified INTEGER NOT NULL DEFAULT 0,
     title          TEXT,
-    frame          TEXT
+    frame          TEXT,
+    lang           TEXT,
+    handle         TEXT,
+    banner         TEXT,
+    effect         TEXT,
+    last_seen      TEXT
 );
 
 CREATE TABLE sqlite_sequence(name,seq);
@@ -54,6 +59,8 @@ CREATE TABLE bookings (
 
 CREATE INDEX idx_bookings_slot ON bookings(slot_id, status);
 
+CREATE INDEX idx_bookings_user ON bookings(user_id, status);
+
 CREATE TABLE subscriptions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL REFERENCES users(id),
@@ -68,6 +75,16 @@ CREATE TABLE subscriptions (
 
 CREATE INDEX idx_subs_user ON subscriptions(user_id, ends_at);
 
+CREATE TABLE signup_codes (
+    email         TEXT    PRIMARY KEY,
+    name          TEXT    NOT NULL,
+    password_hash TEXT    NOT NULL,
+    code_hash     TEXT    NOT NULL,
+    expires_at    TEXT    NOT NULL,
+    sent_at       TEXT    NOT NULL,
+    attempts      INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE bonus_xp (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL REFERENCES users(id),
@@ -77,3 +94,47 @@ CREATE TABLE bonus_xp (
     created_at TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (user_id, day, kind)
 );
+
+CREATE TABLE friendships (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    requester_id INTEGER NOT NULL REFERENCES users(id),
+    addressee_id INTEGER NOT NULL REFERENCES users(id),
+    status       TEXT    NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted')),
+    created_at   TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (requester_id <> addressee_id),
+    UNIQUE (requester_id, addressee_id)
+);
+
+CREATE INDEX idx_friends_addr ON friendships(addressee_id, status);
+
+CREATE TABLE messages (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    sender_id    INTEGER NOT NULL REFERENCES users(id),
+    recipient_id INTEGER NOT NULL REFERENCES users(id),
+    body         TEXT    NOT NULL CHECK (length(body) BETWEEN 1 AND 1000),
+    created_at   TEXT    NOT NULL,
+    read_at      TEXT,
+    CHECK (sender_id <> recipient_id)
+);
+
+CREATE INDEX idx_msg_pair ON messages(sender_id, recipient_id, id);
+
+CREATE INDEX idx_msg_unread ON messages(recipient_id, read_at);
+
+CREATE TABLE duels (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    challenger_id INTEGER NOT NULL REFERENCES users(id),
+    opponent_id   INTEGER NOT NULL REFERENCES users(id),
+    week          TEXT    NOT NULL,
+    status        TEXT    NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending', 'accepted', 'declined')),
+    created_at    TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (challenger_id <> opponent_id),
+    UNIQUE (challenger_id, opponent_id, week)
+);
+
+CREATE INDEX idx_duels_opp ON duels(opponent_id, week);
+
+CREATE INDEX idx_slots_hall ON slots(hall_id, starts_at);
+
+CREATE UNIQUE INDEX idx_users_handle ON users(handle);

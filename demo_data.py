@@ -1,6 +1,6 @@
-"""Демо-студенты с историей посещений — чтобы профиль, квесты и рейтинг выглядели «живыми».
+"""Демо-студенты с историей посещений — чтобы профиль, квесты, рейтинг и друзья выглядели «живыми».
 
-  python demo_data.py            — добавить демо-студентов (если их ещё нет)
+  python demo_data.py            — добавить демо-студентов, их дружбу, переписку и дуэль (если их ещё нет)
   python demo_data.py --reset    — удалить демо-студентов и создать заново от сегодняшней даты
 
 Пароль у всех демо-студентов: Student12345. В тесты не входит (seed.py их не создаёт).
@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from werkzeug.security import generate_password_hash
 
 import booking
+from db import assign_handles
 from seed import CLASS_HALL, TRAINER_SKILLS
 
 PASSWORD = "Student12345"
@@ -108,6 +109,9 @@ def reset(conn):
     ids = [r["id"] for r in conn.execute(
         "SELECT id FROM users WHERE email IN (%s)" % ",".join("?" * len(STUDENTS)), [s[1] for s in STUDENTS])]
     for uid in ids:
+        conn.execute("DELETE FROM messages WHERE sender_id = ? OR recipient_id = ?", (uid, uid))
+        conn.execute("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?", (uid, uid))
+        conn.execute("DELETE FROM duels WHERE challenger_id = ? OR opponent_id = ?", (uid, uid))
         conn.execute("DELETE FROM bookings WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM subscriptions WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM bonus_xp WHERE user_id = ?", (uid,))
@@ -136,6 +140,7 @@ def add_demo(conn, seed_value=2026):
         uid = conn.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone()["id"]
         _history(conn, rnd, types, uid, classes, hours, per_week, weeks_back, skip)
         _upcoming(conn, rnd, uid, classes, rnd.randint(1, 3))
+    assign_handles(conn)
     # первой демо-студентке — Premium на 3 месяца (начался 3 недели назад), для показа
     aid = conn.execute("SELECT id FROM users WHERE email = ?", (STUDENTS[0][1],)).fetchone()["id"]
     start = datetime.now() - timedelta(weeks=3)
@@ -150,6 +155,51 @@ def add_demo(conn, seed_value=2026):
     return len(STUDENTS)
 
 
+# дружба (по email), переписка и дуэль — чтобы раздел «Друзья» и чат не были пустыми
+FRIENDS = [
+    ("client@kbtu.kz", "aigerim.seitova@kbtu.kz"), ("client@kbtu.kz", "madiyar.erzhanov@kbtu.kz"),
+    ("client@kbtu.kz", "timur.bekov@kbtu.kz"), ("aigerim.seitova@kbtu.kz", "aliya.nurpeisova@kbtu.kz"),
+    ("madiyar.erzhanov@kbtu.kz", "timur.bekov@kbtu.kz"), ("dana.kim@kbtu.kz", "aliya.nurpeisova@kbtu.kz"),
+]
+CHAT = [  # (кто, кому, текст, минут назад)
+    ("aigerim.seitova@kbtu.kz", "client@kbtu.kz", "Привет! Идёшь завтра на утреннюю йогу? 🧘", 300),
+    ("client@kbtu.kz", "aigerim.seitova@kbtu.kz", "Да, записался на 08:00 💪", 290),
+    ("aigerim.seitova@kbtu.kz", "client@kbtu.kz", "Отлично! Кто опоздает — с того смузи 😄", 285),
+    ("madiyar.erzhanov@kbtu.kz", "client@kbtu.kz", "Принял дуэль. Готовься проиграть ⚔️", 60),
+    ("client@kbtu.kz", "madiyar.erzhanov@kbtu.kz", "🔥", 55),
+]
+
+
+def add_social(conn):
+    """Идемпотентно: дружба между демо-студентами, немного переписки и дуэль недели."""
+    ids = {r["email"]: r["id"] for r in conn.execute("SELECT id, email FROM users")}
+    if conn.execute("SELECT 1 FROM friendships LIMIT 1").fetchone() or "client@kbtu.kz" not in ids:
+        return 0
+    for a, b in FRIENDS:
+        if a in ids and b in ids:
+            conn.execute("INSERT OR IGNORE INTO friendships (requester_id, addressee_id, status) "
+                         "VALUES (?, ?, 'accepted')", (ids[a], ids[b]))
+    # входящая заявка, чтобы было что принять
+    if "arsen.zhumabekov@kbtu.kz" in ids:
+        conn.execute("INSERT OR IGNORE INTO friendships (requester_id, addressee_id) VALUES (?, ?)",
+                     (ids["arsen.zhumabekov@kbtu.kz"], ids["client@kbtu.kz"]))
+    now = datetime.now()
+    for a, b, text, ago in CHAT:
+        if a in ids and b in ids:
+            conn.execute("INSERT INTO messages (sender_id, recipient_id, body, created_at, read_at) "
+                         "VALUES (?, ?, ?, ?, ?)",
+                         (ids[a], ids[b], text, (now - timedelta(minutes=ago)).strftime("%Y-%m-%d %H:%M:%S"),
+                          None if ago < 100 else now.strftime("%Y-%m-%d %H:%M:%S")))
+    monday = (date.today() - timedelta(days=date.today().weekday())).isoformat()
+    if "madiyar.erzhanov@kbtu.kz" in ids:
+        conn.execute("INSERT OR IGNORE INTO duels (challenger_id, opponent_id, week, status) VALUES (?, ?, ?, 'accepted')",
+                     (ids["client@kbtu.kz"], ids["madiyar.erzhanov@kbtu.kz"], monday))
+    if "timur.bekov@kbtu.kz" in ids:
+        conn.execute("INSERT OR IGNORE INTO duels (challenger_id, opponent_id, week) VALUES (?, ?, ?)",
+                     (ids["timur.bekov@kbtu.kz"], ids["client@kbtu.kz"], monday))
+    return len(FRIENDS)
+
+
 if __name__ == "__main__":
     from app import app
     from db import get_db
@@ -159,3 +209,4 @@ if __name__ == "__main__":
             reset(conn)
         n = add_demo(conn)
         print(f"Добавлено демо-студентов: {n}" if n else "Демо-студенты уже есть (для пересоздания: --reset)")
+        print("Друзья, переписка и дуэль добавлены" if add_social(conn) else "Друзья уже есть")

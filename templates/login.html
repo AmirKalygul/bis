@@ -1,18 +1,21 @@
 {% extends "auth_layout.html" %}
-{% block title %}Вход · FitnessIT{% endblock %}
+{% from "_macros.html" import icon %}
+{% block title %}{{ _('Вход') }} · FitnessIT{% endblock %}
 {% block card %}
-  <h2>С возвращением, студент</h2>
-  <p class="sub">Войдите университетской почтой, чтобы посмотреть расписание и записаться на занятие.</p>
-  {% include "_flash.html" %}
+  <span class="kicker">{{ _('Студенческий доступ') }}</span>
+  <h2>{{ _('С возвращением, студент') }}</h2>
+  <p class="sub">{{ _('Войдите университетской почтой, чтобы посмотреть расписание и записаться на занятие.') }}</p>
   <form method="post" novalidate>
+    <div class="toasts inline" role="status">{% include "_flash.html" %}</div>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="email">Студенческий email (@kbtu.kz)</label>
-    <input id="email" name="email" type="email" placeholder="you@kbtu.kz"
-           value="{{ email }}" maxlength="120" autocomplete="email" required>
-    <label for="password">Пароль</label>
-    <input id="password" name="password" type="password" placeholder="Минимум 8 символов"
-           maxlength="128" autocomplete="current-password" required>
-    <button type="submit">Войти</button>
+    <label for="email">{{ _('Студенческий email (@kbtu.kz)') }}</label>
+    <input id="email" name="email" type="email" placeholder="you@kbtu.kz" value="{{ email }}" maxlength="120" autocomplete="email" required autofocus>
+    <label for="password">{{ _('Пароль') }}</label>
+    <div class="pass-wrap">
+      <input id="password" name="password" type="password" placeholder="{{ _('Минимум 8 символов') }}" maxlength="128" autocomplete="current-password" required>
+      <button type="button" class="eye" data-eye aria-label="{{ _('Показать пароль') }}">{{ icon('eye') }}</button>
+    </div>
+    <button type="submit" class="btn block lg">{{ _('Войти') }} {{ icon('arrow-right') }}</button>
   </form>
-  <p class="alt">Впервые здесь? <a href="{{ url_for('auth.register') }}">Создать аккаунт</a></p>
+  <p class="alt">{{ _('Впервые здесь?') }} <a href="{{ url_for('auth.register') }}">{{ _('Создать аккаунт') }}</a></p>
 {% endblock %}

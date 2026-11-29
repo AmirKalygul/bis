@@ -1,24 +1,26 @@
 {% extends "auth_layout.html" %}
-{% block title %}Регистрация · FitnessIT{% endblock %}
+{% from "_macros.html" import icon %}
+{% block title %}{{ _('Регистрация') }} · FitnessIT{% endblock %}
 {% block card %}
-  <h2>Создайте аккаунт</h2>
-  <p class="sub">Минута — и ты в спортивном сообществе KBTU. На почту придёт 6-значный код для подтверждения.</p>
-  {% include "_flash.html" %}
+  <span class="kicker">{{ _('Шаг 1 из 2') }}</span>
+  <h2>{{ _('Создайте аккаунт') }}</h2>
+  <p class="sub">{{ _('Минута — и ты в спортивном сообществе KBTU. На почту придёт 6-значный код для подтверждения.') }}</p>
   <form method="post" novalidate>
+    <div class="toasts inline" role="status">{% include "_flash.html" %}</div>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="name">Имя</label>
-    <input id="name" name="name" type="text" placeholder="Как вас зовут?"
-           value="{{ form.name }}" maxlength="60" autocomplete="name" required>
-    <label for="email">Студенческий email (@kbtu.kz)</label>
-    <input id="email" name="email" type="email" placeholder="you@kbtu.kz"
-           value="{{ form.email }}" maxlength="120" autocomplete="email" required>
-    <label for="password">Пароль</label>
-    <input id="password" name="password" type="password" placeholder="Минимум 8 символов"
-           maxlength="128" autocomplete="new-password" required>
-    <label for="confirm">Повторите пароль</label>
-    <input id="confirm" name="confirm" type="password" placeholder="Ещё раз пароль"
-           maxlength="128" autocomplete="new-password" required>
-    <button type="submit">Получить код</button>
+    <label for="name">{{ _('Имя') }}</label>
+    <input id="name" name="name" type="text" placeholder="{{ _('Как вас зовут?') }}" value="{{ form.name }}" maxlength="60" autocomplete="name" required autofocus>
+    <label for="email">{{ _('Студенческий email (@kbtu.kz)') }}</label>
+    <input id="email" name="email" type="email" placeholder="you@kbtu.kz" value="{{ form.email }}" maxlength="120" autocomplete="email" required>
+    <label for="password">{{ _('Пароль') }}</label>
+    <div class="pass-wrap">
+      <input id="password" name="password" type="password" placeholder="{{ _('Минимум 8 символов') }}" maxlength="128" autocomplete="new-password" required>
+      <button type="button" class="eye" data-eye aria-label="{{ _('Показать пароль') }}">{{ icon('eye') }}</button>
+    </div>
+    <div class="strength" data-strength="password" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <label for="confirm">{{ _('Повторите пароль') }}</label>
+    <input id="confirm" name="confirm" type="password" placeholder="{{ _('Ещё раз пароль') }}" maxlength="128" autocomplete="new-password" required>
+    <button type="submit" class="btn block lg">{{ _('Получить код') }} {{ icon('send') }}</button>
   </form>
-  <p class="alt">Уже есть аккаунт? <a href="{{ url_for('auth.login') }}">Войти</a></p>
+  <p class="alt">{{ _('Уже есть аккаунт?') }} <a href="{{ url_for('auth.login') }}">{{ _('Войти') }}</a></p>
 {% endblock %}

@@ -250,6 +250,13 @@ class FakeTurso:
             dec = lambda v: None if v["type"] == "null" else int(v["value"]) if v["type"] == "integer" else v.get("value")
             args = {a["name"][1:]: dec(a["value"]) for a in st["named_args"]} if "named_args" in st else \
                 [dec(a) for a in st.get("args", [])]
+            if isinstance(args, dict):
+                # как настоящая Turso: лишний именованный параметр — ошибка, а не тишина
+                used = set(re.findall(r"[:@$]([A-Za-z_][A-Za-z0-9_]*)", st["sql"]))
+                if set(args) - used:
+                    results.append({"type": "error", "error": {
+                        "message": "Input error: Number of arguments mismatch"}})
+                    continue
             try:
                 cur = conn.execute(st["sql"], args)
                 rows = cur.fetchall()
@@ -326,6 +333,10 @@ def test_turso_tool_delete_user(tmp_path, monkeypatch):
         sid = c.execute("SELECT id FROM slots ORDER BY starts_at LIMIT 1").fetchone()[0]
         booking.book(c, u, sid)
         game.give_bonus(c, u, "verify", 50)
+        friend = c.execute("SELECT id FROM users WHERE email = 'trainer@kbtu.kz'").fetchone()[0]
+        c.execute("INSERT INTO friendships (requester_id, addressee_id, status) VALUES (?, ?, 'accepted')", (u, friend))
+        c.execute("INSERT INTO messages (sender_id, recipient_id, body, created_at) VALUES (?, ?, 'hi', '2026-01-01 10:00:00')",
+                  (friend, u))
         with pytest.raises(sqlite3.IntegrityError):  # напрямую не удалить: на аккаунт ссылаются записи
             c.execute("DELETE FROM users WHERE id = ?", (u,))
 
@@ -338,6 +349,8 @@ def test_turso_tool_delete_user(tmp_path, monkeypatch):
         assert c.execute("SELECT 1 FROM users WHERE email = 'client@kbtu.kz'").fetchone() is None
         for t in ("bookings", "subscriptions", "bonus_xp"):
             assert c.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id = ?", (u,)).fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM friendships").fetchone()[0] == 0
+        assert c.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
         assert c.execute("SELECT 1 FROM users WHERE email = 'trainer@kbtu.kz'").fetchone() is not None
     with pytest.raises(SystemExit):  # второй раз удалять уже нечего
         turso_tool.delete_user("client@kbtu.kz", yes=True)

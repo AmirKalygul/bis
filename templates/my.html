@@ -1,20 +1,48 @@
 {% extends "app_layout.html" %}
-{% block title %}Мои записи · FitnessIT{% endblock %}
+{% from "_macros.html" import icon, empty %}
+{% block title %}{{ _('Мои записи') }} · FitnessIT{% endblock %}
 {% block content %}
-<div class="page-head"><div><span class="kicker">Твои планы</span><h2>Мои <span class="serif">записи</span></h2></div></div>
-<div class="slots">
-{% for r in rows %}
-  <div class="slot" style="--h: {{ r['class_name']|chue }}">
-    <i class="emoji">{{ r['class_name']|cicon }}</i>
-    <div class="time">{{ r['starts_at'] }}</div>
-    <div class="info"><b>{{ r['class_name'] }}</b><small>{{ r['trainer_name'] }}{% if r['hall_name'] %} · {{ r['hall_name'] }}{% endif %}</small></div>
-    <div class="seats">до {{ r['ends_at'][11:] }}</div>
-    <form method="post" action="{{ url_for('schedule.cancel', slot_id=r['id']) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="ghost" type="submit">Отменить</button></form>
+<section class="page-head">
+  <div>
+    <span class="kicker">{{ _('Твои планы') }}</span>
+    <h1>{{ _('Мои записи') }}</h1>
+    <p class="sub">{% if rows %}{{ rows|length }} {{ pl(rows|length, 'занятие') }} {{ _('впереди. Отменить можно не позднее чем за 2 часа до начала.') }}{% else %}{{ _('Здесь появятся твои билеты на тренировки.') }}{% endif %}</p>
   </div>
-{% else %}
-  <p class="sub">Записей пока нет. <a href="{{ url_for('home') }}">Выбрать занятие</a></p>
+  <a class="btn" href="{{ url_for('home') }}">{{ icon('plus') }} {{ _('Записаться ещё') }}</a>
+</section>
+
+{% if rows %}
+<div class="tickets" data-stagger>
+{% for r in rows %}
+  <article class="ticket" style="--h: {{ r['class_name']|chue }}">
+    <div class="stub">
+      <span class="wd">{{ r.weekday|tr }}</span>
+      <span class="dd">{{ r.date }}</span>
+      <span class="tt">{{ r.time }}</span>
+    </div>
+    <span class="hole t"></span><span class="hole b"></span>
+    <div class="t-body">
+      <h3>{{ r['class_name']|cicon }} {{ r['class_name']|tr }}</h3>
+      <div class="t-meta">
+        <span>{{ icon('user') }} {{ r['trainer_name']|pname }}</span>
+        {% if r['hall_name'] %}<span>{{ icon('pin') }} {{ r['hall_name']|tr }}</span>{% endif %}
+        <span>{{ icon('clock') }} {{ r.time }}–{{ r.end }}</span>
+      </div>
+      <div class="t-foot">
+        <span class="chip {{ 'gold' if r.soon else 'violet' }}" data-countdown="{{ r['starts_at'] }}">{{ r['starts_at'] }}</span>
+        {% if r.can_cancel %}
+        <form method="post" action="{{ url_for('schedule.cancel', slot_id=r['id']) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn danger xs" type="submit">{{ _('Отменить') }}</button></form>
+        {% else %}
+        <span class="chip" title="{{ _('Отменить можно не позднее чем за 2 часа до начала.') }}">🔒 {{ _('Скоро начало') }}</span>
+        {% endif %}
+      </div>
+    </div>
+  </article>
 {% endfor %}
 </div>
+{% else %}
+<div class="card">{{ empty('🎟️', _('Записей пока нет'), _('Выбери занятие в расписании — билет появится здесь.'), url_for('home'), _('Выбрать занятие')) }}</div>
+{% endif %}
 {% endblock %}

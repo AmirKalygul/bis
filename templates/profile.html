@@ -1,196 +1,227 @@
 {% extends "app_layout.html" %}
-{% from "_macros.html" import avatar %}
-{% block title %}Профиль · FitnessIT{% endblock %}
+{% from "_macros.html" import avatar, uname, hex, meter, icon, empty %}
+{% block title %}{{ _('Профиль') }} · FitnessIT{% endblock %}
 {% block content %}
-{% set role_ru = {'client': 'Атлет', 'trainer': 'Тренер', 'admin': 'Админ'}[g.user['role']] %}
-<section class="pf-hero {{ 'is-premium' if hud and hud.premium }}">
-  {{ avatar(g.user['name'], hud.frame if hud else 'none', 'xl', hud and hud.premium) }}
-  <div class="pf-id">
-    <span class="pf-role">{{ role_ru }}{% if hud and hud.title %} · {{ hud.title }}{% endif %}{% if hud %} · <span class="lg lg-{{ hud.league.code }}">{{ hud.league.icon }} {{ hud.league.name }}</span>{% endif %}</span>
-    <h2>{{ g.user['name'] }}</h2>
-    <small>{{ g.user['email'] }} · с нами {{ since.strftime('%d.%m.%Y') }}{% if days_with_us > 0 %} ({{ days_with_us }} дн.){% endif %}</small>
+{% set role_name = {'client': _('Атлет'), 'trainer': _('Тренер'), 'admin': _('Админ')}[g.user['role']] %}
+<section class="pf-hero">
+  <div class="bn bn-{{ hud.banner if hud else 'violet' }}"></div>
+  <div class="pf-body">
+    {{ avatar(g.user['name'], hud.frame if hud else 'none', 'xl', hud and hud.premium) }}
+    <div class="pf-id">
+      <div class="row">
+        <span class="chip violet">{{ role_name }}</span>
+        {% if hud and hud.title %}<span class="chip">{{ hud.title|tr }}</span>{% endif %}
+        {% if hud %}<span class="chip"><span class="lg lg-{{ hud.league.code }}">{{ hud.league.icon }} {{ hud.league.name|tr }}</span></span>{% endif %}
+        {% if hud and hud.premium %}<span class="chip solid-gold">👑 Premium</span>{% endif %}
+      </div>
+      <h1>{{ uname(g.user['name'], hud.effect if hud else 'none') }}</h1>
+      <p class="handle">@{{ g.user['handle'] }} · {{ _('с нами с {date}', date=since.strftime('%d.%m.%Y')) }}{% if days_with_us > 0 %} · {{ days_with_us }} {{ pl(days_with_us, 'день') }}{% endif %}</p>
+      <div class="pf-actions" style="margin-top:12px">
+        <button type="button" class="btn ghost sm" data-copy="{{ url_for('social.user_profile', handle=g.user['handle']) }}">{{ icon('link') }} {{ _('Ссылка на профиль') }}</button>
+        {% if s %}<a class="btn ghost sm" href="{{ url_for('insights.stats') }}">{{ icon('chart') }} {{ _('Статистика') }}{% if not hud.premium %} 👑{% endif %}</a>{% endif %}
+        <a class="btn ghost sm" href="{{ url_for('social.friends') }}">{{ icon('users') }} {{ _('Друзья') }}</a>
+      </div>
+    </div>
+    {% if s %}
+    <div class="pf-level">
+      <div class="lv-top">{{ hex(s.level.n, 'lg') }}<div><b>{{ s.level.name|tr }}</b><small>{{ s.level.tagline|tr }}</small></div></div>
+      {{ meter(s.level.pct, 'lg') }}
+      <div class="xp-row">
+        <span class="xp">⭐ {{ s.xp }} XP</span>
+        <span>{% if s.level.next_name %}{{ _('ещё {n} XP до «{name}»', n=s.level.left, name=s.level.next_name|tr) }}{% else %}{{ _('Максимальный уровень 🎉') }}{% endif %}</span>
+      </div>
+      {% if rank %}<a class="chip violet" href="{{ url_for('profile.leaderboard_page') }}">🏆 #{{ rank }} {{ _('из') }} {{ rank_total }}</a>{% endif %}
+    </div>
+    {% endif %}
   </div>
-  {% if s %}
-  <div class="pf-level">
-    <div class="lv-top"><b>Ур. {{ s.level.n }}</b><span>{{ s.level.name }}</span></div>
-    <div class="meter glow"><i style="width: {{ s.level.pct }}%"></i></div>
-    <small>{% if s.level.next_name %}Ещё {{ s.level.left }} XP до «{{ s.level.next_name }}»{% else %}Максимальный уровень 🎉{% endif %}</small>
-    <div class="xp-row"><span class="xp">⭐ {{ s.xp }} XP</span>{% if rank %}<a class="rank-chip" href="{{ url_for('profile.leaderboard_page') }}">#{{ rank }} из {{ rank_total }}</a>{% endif %}</div>
-  </div>
-  {% endif %}
 </section>
 
 {% if s %}
-<div class="stat-grid">
-  <div class="stat"><b>{{ s.count }}</b><span>занятий посещено</span></div>
-  <div class="stat"><b>{{ s.hours }}</b><span>часов в зале</span></div>
-  <div class="stat hot"><b>{{ s.streak }}{% if s.streak %}<em>🔥</em>{% endif %}</b><span>нед. подряд</span></div>
-  <div class="stat"><b>{{ s.upcoming }}</b><span>впереди в планах</span></div>
+<div class="stat-grid" data-stagger>
+  <div class="stat"><span class="s-ico">🏋️</span><b data-count="{{ s.count }}">{{ s.count }}</b><span>{{ _('занятий посещено') }}</span></div>
+  <div class="stat"><span class="s-ico">⏱️</span><b data-count="{{ s.hours }}">{{ s.hours }}</b><span>{{ _('часов в зале') }}</span></div>
+  <div class="stat hot"><span class="s-ico">🔥</span><b data-count="{{ s.streak }}">{{ s.streak }}</b><span>{{ _('недель подряд') }}{% if s.frozen %} · <span class="ice-text">❄️ {{ s.frozen }}</span>{% endif %}</span></div>
+  <div class="stat"><span class="s-ico">🎟️</span><b data-count="{{ s.upcoming }}">{{ s.upcoming }}</b><span>{{ _('впереди в планах') }}</span></div>
 </div>
 
-<div class="pf-cols two">
-  <section class="box sub-card {{ 'active' if sub.active }}">
+<div class="grid-2 section">
+  <section class="card sub-card {{ 'active' if sub.active }}" data-reveal>
     {% if sub.active %}
-    <span class="chip gold">👑 Premium активен</span>
-    <h3>До {{ sub.until }}</h3>
-    <ul class="perks"><li>♾️ Безлимитная запись</li><li>⚡ x1.5 XP за тренировки</li><li>🎁 2 сундука в день</li><li>✨ Золотая рамка и титул</li></ul>
-    <a class="btn ghost-btn" href="{{ url_for('premium.pricing') }}">Продлить</a>
+      <div class="card-head"><h3><span class="chip solid-gold">👑 Premium</span></h3><span class="chip gold">{{ _('до {date}', date=sub.until) }}</span></div>
+      <ul class="perk-list">
+        <li><span class="p-ico">❄️</span><span>{{ _('Заморозка серии') }}<small>{{ _('Использовано в этом месяце: {n} из {total}', n=s.freezes_month, total=2) }}</small></span></li>
+        <li><span class="p-ico">🎁</span><span>{{ _('2 золотых сундука в день') }}<small>{{ _('Шанс легендарного дропа ×2') }}</small></span></li>
+        <li><span class="p-ico">📊</span><span>{{ _('Расширенная статистика') }}<small>{{ _('Тепловая карта, графики, рекорды, итоги месяца') }}</small></span></li>
+      </ul>
+      <div class="row"><a class="btn gold sm" href="{{ url_for('insights.stats') }}">{{ icon('chart') }} {{ _('Моя статистика') }}</a><a class="btn ghost sm" href="{{ url_for('premium.pricing') }}">{{ _('Продлить') }}</a></div>
     {% else %}
-    <span class="chip">Тариф Free</span>
-    <h3>3 записи в неделю</h3>
-    <p class="sub">Premium: безлимит, x1.5 XP, 2 сундука в день и золотая рамка. От {{ premium_from|tenge }} в месяц.</p>
-    <a class="btn gold" href="{{ url_for('premium.pricing') }}">👑 Перейти на Premium</a>
+      <div class="card-head"><h3><span class="chip">{{ _('Тариф Free') }}</span></h3></div>
+      <h2>{{ _('3 записи в неделю') }}</h2>
+      <p class="sub">{{ _('Premium: безлимит, x1.5 XP, заморозка серии, золотые сундуки, анимированные рамки и расширенная статистика. От {price} в месяц.', price=premium_from|tenge) }}</p>
+      <a class="btn gold" href="{{ url_for('premium.pricing') }}">👑 {{ _('Перейти на Premium') }}</a>
     {% endif %}
   </section>
-  <section class="box chest-panel">
-    <h3>Ежедневный сундук</h3>
-    <div class="chest-row">
-      <span class="chest-big {{ 'ready' if hud.chests_left }}">🎁</span>
-      <div>
-        {% if hud.chests_left %}
-        <p class="sub">Доступно сегодня: <b>{{ hud.chests_left }}</b>. Внутри 5–75 XP.</p>
-        <button type="button" data-chest>Открыть сундук</button>
-        {% else %}
-        <p class="sub">Сегодня сундуки открыты. Новый — завтра в 00:00.</p>
-        <button type="button" disabled>Завтра 🌙</button>
-        {% endif %}
-      </div>
+  <section class="card chest-panel" data-reveal>
+    <span class="chest-big {{ 'ready' if hud.chests_left }} {{ 'gold-chest' if hud.premium }}">🎁</span>
+    <div class="stack" style="gap:8px">
+      <h3>{{ _('Ежедневный сундук') }}{% if hud.premium %} <span class="chip gold">{{ _('золотой') }}</span>{% endif %}</h3>
+      {% if hud.chests_left %}
+      <p class="sub">{{ _('Доступно сегодня: {n}. Внутри 5–75 XP.', n=hud.chests_left) }}</p>
+      <div><button type="button" class="btn {{ 'gold' if hud.premium }}" data-chest>{{ _('Открыть сундук') }}</button></div>
+      {% else %}
+      <p class="sub">{{ _('Сегодня сундуки открыты. Новый — завтра в 00:00.') }}</p>
+      <div><button type="button" class="btn ghost" disabled>{{ _('Завтра 🌙') }}</button></div>
+      {% endif %}
     </div>
   </section>
 </div>
 
 {% if s.next %}
-<div class="next-up">
-  <span class="chip">Следующее занятие</span>
-  <div class="nu-main">
-    <i class="emoji">{{ s.next['class_name']|cicon }}</i>
-    <div><b>{{ s.next['class_name'] }}</b>
-    <small>{{ s.next['starts_at'] }} · {{ s.next['trainer_name'] }}{% if s.next['hall_name'] %} · {{ s.next['hall_name'] }}{% endif %}</small></div>
+<section class="card section next-up" data-reveal style="--h: {{ s.next['class_name']|chue }}">
+  <span class="slot-ico">{{ s.next['class_name']|cicon }}</span>
+  <div style="flex:1; min-width:0">
+    <span class="kicker">{{ _('Следующее занятие') }}</span>
+    <b style="margin-top:6px">{{ s.next['class_name']|tr }}</b>
+    <small>{{ s.next['starts_at'] }} · {{ s.next['trainer_name']|pname }}{% if s.next['hall_name'] %} · {{ s.next['hall_name']|tr }}{% endif %}</small>
   </div>
-</div>
+  <span class="countdown" data-countdown="{{ s.next['starts_at'] }}"></span>
+</section>
 {% endif %}
 
-<section class="box quests">
-  <h3>Квесты недели <span class="count">{{ s.quests_done }} / {{ s.quests|length }}{% if s.quests_done == s.quests|length %} · все выполнены 🏆{% endif %}</span></h3>
+<section class="card section" data-reveal>
+  <div class="card-head">
+    <h3>{{ icon('target') }} {{ _('Квесты недели') }}</h3>
+    <span class="count">{{ s.quests_done }} / {{ s.quests|length }}{% if s.quests_done == s.quests|length %} · {{ _('все выполнены 🏆') }}{% endif %}</span>
+  </div>
   <div class="quest-grid">
     {% for q in s.quests %}
     <div class="quest {{ 'done' if q.done }}">
-      <i>{{ q.icon }}</i>
-      <div class="q-body"><b>{{ q.title }}</b><small>{{ q.text }}</small>
-        <div class="meter"><i style="width: {{ q.pct }}%"></i></div></div>
-      <span class="q-rew">{% if q.done %}✓{% else %}{{ q.have }}/{{ q.need }}{% endif %}<em>+{{ q.reward }} XP</em></span>
+      <div class="q-top"><span class="q-ico">{{ q.icon }}</span><div><b>{{ q.title|tr }}</b><small>{{ q.text|tr }}</small></div></div>
+      {{ meter(q.pct, 'mint' if q.done else '') }}
+      <div class="q-foot"><span>{{ q.have }}/{{ q.need }}</span><span class="q-rew">+{{ q.reward }} XP</span></div>
     </div>
     {% endfor %}
   </div>
-  <small class="q-note">Прогресс учитывает и записи на эту неделю, а XP начисляется после посещения.</small>
+  <small class="note">{{ _('Прогресс учитывает и записи на эту неделю, а XP начисляется после посещения.') }}</small>
 </section>
 
-<div class="pf-cols">
-  <section class="box">
-    <h3>Активность · 8 недель</h3>
+<div class="grid-2 section">
+  <section class="card" data-reveal>
+    <div class="card-head"><h3>{{ icon('activity') }} {{ _('Активность · 8 недель') }}</h3>{% if s.frozen %}<span class="chip ice">❄️ {{ _('заморозка') }}</span>{% endif %}</div>
     <div class="bars">
       {% for b in s.bars %}
-      <div class="bar {{ 'now' if b.now }}" title="{{ b.n }} зан.">
-        <span class="val">{{ b.n if b.n else '' }}</span>
-        <i style="height: {{ [b.h, 4]|max }}%"></i>
+      <div class="bar {{ 'now' if b.now }} {{ 'frozen' if b.frozen }}" data-tip="{{ b.n }} {{ pl(b.n, 'занятие') }}" data-tip-sub="{{ _('Неделя с') }} {{ b.label }}{% if b.frozen %} · ❄️ {{ _('заморожена Premium') }}{% endif %}" tabindex="0">
+        <span class="val">{{ b.n if b.n and b.h == 100 else '' }}</span>
+        <i class="col" data-w style="--w: {{ [b.h, 3]|max }}%"></i>
         <small>{{ b.label }}</small>
       </div>
       {% endfor %}
     </div>
   </section>
-
-  <section class="box">
-    <h3>Твой стиль</h3>
+  <section class="card" data-reveal>
+    <div class="card-head"><h3>{{ icon('sparkles') }} {{ _('Твой стиль') }}</h3></div>
     {% if s.count %}
     <ul class="facts">
-      {% if s.fav_class %}<li><i>{{ s.fav_class.name|cicon }}</i><div><small>Любимое занятие</small><b>{{ s.fav_class.name }}</b> <em>×{{ s.fav_class.n }}</em></div></li>{% endif %}
-      {% if s.fav_trainer %}<li><i>🧑‍🏫</i><div><small>Любимый тренер</small><b>{{ s.fav_trainer.name }}</b> <em>×{{ s.fav_trainer.n }}</em></div></li>{% endif %}
-      {% if s.fav_hall %}<li><i>📍</i><div><small>Домашний зал</small><b>{{ s.fav_hall.name }}</b></div></li>{% endif %}
-      {% if s.daypart %}<li><i>{{ s.daypart.icon }}</i><div><small>Тип атлета</small><b>{{ s.daypart.name }}</b> <em>{{ s.daypart.text }}</em></div></li>{% endif %}
-      {% if s.fav_wd %}<li><i>📅</i><div><small>Чаще всего приходишь по</small><b>{{ s.fav_wd }}</b></div></li>{% endif %}
+      {% if s.fav_class %}<li><i>{{ s.fav_class.name|cicon }}</i><div><small>{{ _('Любимое занятие') }}</small><b>{{ s.fav_class.name|tr }}</b> <em>×{{ s.fav_class.n }}</em></div></li>{% endif %}
+      {% if s.fav_trainer %}<li><i>🧑‍🏫</i><div><small>{{ _('Любимый тренер') }}</small><b>{{ s.fav_trainer.name|pname }}</b> <em>×{{ s.fav_trainer.n }}</em></div></li>{% endif %}
+      {% if s.fav_hall %}<li><i>📍</i><div><small>{{ _('Домашний зал') }}</small><b>{{ s.fav_hall.name|tr }}</b></div></li>{% endif %}
+      {% if s.daypart %}<li><i>{{ s.daypart.icon }}</i><div><small>{{ _('Тип атлета') }}</small><b>{{ s.daypart.name|tr }}</b> <em>{{ s.daypart.text|tr }}</em></div></li>{% endif %}
+      {% if s.fav_wd %}<li><i>📅</i><div><small>{{ _('Чаще всего приходишь') }}</small><b>{{ s.fav_wd|tr }}</b></div></li>{% endif %}
     </ul>
     {% else %}
-    <p class="sub">Сходи на первое занятие — и здесь появится твой портрет атлета.</p>
-    <a class="btn" href="{{ url_for('home') }}">Выбрать занятие</a>
+    {{ empty('🏃', _('Пока пусто'), _('Сходи на первое занятие — и здесь появится твой портрет атлета.'), url_for('home'), _('Выбрать занятие')) }}
     {% endif %}
   </section>
 </div>
 
-<section class="box">
-  <h3>Достижения <span class="count">{{ s.ach_got }} / {{ s.ach|length }}</span></h3>
-  <div class="ach-grid">
+<section class="card section" data-reveal>
+  <div class="card-head"><h3>{{ icon('award') }} {{ _('Достижения') }}</h3><span class="count">{{ s.ach_got }} / {{ s.ach|length }}</span></div>
+  <div class="ach-grid" data-stagger>
     {% for a in s.ach %}
     <div class="ach {{ 'got' if a.got else 'locked' }}">
-      <i>{{ a.icon }}</i><b>{{ a.title }}</b><small>{{ a.text }}</small>
+      <span class="a-ico">{{ a.icon }}</span><b>{{ a.title|tr }}</b><small>{{ a.text|tr }}</small>
     </div>
     {% endfor %}
   </div>
 </section>
 
-<section class="box" id="style">
-  <h3>Стиль профиля <span class="count">рамки и титулы открываются за прогресс</span></h3>
-  <form method="post" action="{{ url_for('game.set_style') }}" class="style-form">
+<section class="card section" id="style" data-reveal>
+  <div class="card-head"><h3>{{ icon('palette') }} {{ _('Стиль профиля') }}</h3><span class="count">{{ _('рамки, баннеры и эффекты открываются за прогресс и Premium') }}</span></div>
+  <form method="post" action="{{ url_for('game.set_style') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <h4>Рамка аватара</h4>
-    <div class="pick-grid">
-      {% for f in frames %}
-      <label class="pick {{ 'locked' if not f.open }}">
-        <input type="radio" name="frame" value="{{ f.code }}" {{ 'checked' if f.code == cur_frame }} {{ 'disabled' if not f.open }}>
-        {{ avatar(g.user['name'], f.code) }}
-        <b>{{ f.name }}</b><small>{{ '✓ открыто' if f.open else '🔒 ' ~ f.how }}</small>
-      </label>
-      {% endfor %}
+    <div class="seg looks-tabs" data-tabs="looks" role="tablist">
+      <button type="button" class="on" data-tab="frame" role="tab">{{ _('Рамки') }}</button>
+      <button type="button" data-tab="banner" role="tab">{{ _('Баннеры') }}</button>
+      <button type="button" data-tab="effect" role="tab">{{ _('Эффект имени') }}</button>
+      <button type="button" data-tab="title" role="tab">{{ _('Титулы') }}</button>
     </div>
-    <h4>Титул</h4>
-    <div class="pick-grid titles">
-      <label class="pick"><input type="radio" name="title" value="" {{ 'checked' if not cur_title }}><b>Без титула</b><small>&nbsp;</small></label>
-      {% for t in titles %}
-      <label class="pick {{ 'locked' if not t.open }}">
-        <input type="radio" name="title" value="{{ t.code }}" {{ 'checked' if t.code == cur_title }} {{ 'disabled' if not t.open }}>
-        <b>{{ t.name }}</b><small>{{ '✓ открыто' if t.open else '🔒 ' ~ t.how }}</small>
-      </label>
-      {% endfor %}
+    {% for kind in ('frame', 'banner', 'effect', 'title') %}
+    <div class="looks-panel" data-group="looks" data-panel="{{ kind }}">
+      <h4 style="margin:4px 0 12px">{{ {'frame': _('Рамка аватара'), 'banner': _('Баннер профиля'), 'effect': _('Эффект имени'), 'title': _('Титул')}[kind] }}</h4>
+      <div class="pick-grid">
+        {% if kind == 'title' %}
+        <label class="pick"><input type="radio" name="title" value="" {{ 'checked' if not cur.title }}><span class="title-prev">—</span><b>{{ _('Без титула') }}</b><small>&nbsp;</small></label>
+        {% endif %}
+        {% for it in looks[kind] %}
+        <label class="pick {{ 'locked' if not it.open }}">
+          <input type="radio" name="{{ kind }}" value="{{ it.code }}" {{ 'checked' if it.code == cur[kind] }} {{ 'disabled' if not it.open }}>
+          {% if it.premium %}<span class="prem-tag" title="Premium">👑</span>{% endif %}
+          {% if kind == 'frame' %}{{ avatar(g.user['name'], it.code, 'md') }}
+          {% elif kind == 'banner' %}<span class="swatch bn bn-{{ it.code }}"></span>
+          {% elif kind == 'effect' %}<span class="fx-prev uname fx-{{ it.code }}">{{ g.user['name'].split()[0] }}</span>
+          {% else %}<span class="title-prev">{{ it.name|tr }}</span>{% endif %}
+          <b>{{ it.name|tr }}</b>
+          <small>{{ ('✓ ' ~ _('открыто')) if it.open else ('🔒 ' ~ it.how|tr) }}</small>
+        </label>
+        {% endfor %}
+      </div>
     </div>
-    <button type="submit">Сохранить стиль</button>
+    {% endfor %}
+    <div class="style-save">
+      <button type="submit" class="btn">{{ icon('check') }} {{ _('Сохранить стиль') }}</button>
+      {% if not hud.premium %}<a class="chip gold" href="{{ url_for('premium.pricing') }}">👑 {{ _('Анимированные рамки, баннеры и эффекты — в Premium') }}</a>{% endif %}
+    </div>
   </form>
 </section>
 
 {% if s.recent %}
-<section class="box">
-  <h3>Последние тренировки</h3>
-  <ul class="recent">
+<section class="card section" data-reveal>
+  <div class="card-head"><h3>{{ icon('clock') }} {{ _('Последние тренировки') }}</h3></div>
+  <ul class="facts">
     {% for r in s.recent %}
-    <li><i>{{ r['class_name']|cicon }}</i><b>{{ r['class_name'] }}</b><small>{{ r['starts_at'] }} · {{ r['trainer_name'] }}</small></li>
+    <li><i>{{ r['class_name']|cicon }}</i><div><b>{{ r['class_name']|tr }}</b><small>{{ r['starts_at'] }} · {{ r['trainer_name']|pname }}</small></div></li>
     {% endfor %}
   </ul>
 </section>
 {% endif %}
 
 {% elif t %}
-<div class="stat-grid">
-  <div class="stat"><b>{{ t.slots }}</b><span>занятий в расписании</span></div>
-  <div class="stat"><b>{{ t.people }}</b><span>человек уже занималось</span></div>
-  <div class="stat hot"><b>{{ t.fill }}%</b><span>средняя заполняемость</span></div>
-  <div class="stat"><b>{{ t.upcoming }}</b><span>впереди</span></div>
+<div class="stat-grid" data-stagger>
+  <div class="stat"><span class="s-ico">🗓️</span><b data-count="{{ t.slots }}">{{ t.slots }}</b><span>{{ _('занятий в расписании') }}</span></div>
+  <div class="stat"><span class="s-ico">🙋</span><b data-count="{{ t.people }}">{{ t.people }}</b><span>{{ _('человек уже занималось') }}</span></div>
+  <div class="stat hot"><span class="s-ico">📈</span><b>{{ t.fill }}%</b><span>{{ _('средняя заполняемость') }}</span></div>
+  <div class="stat"><span class="s-ico">⏭️</span><b data-count="{{ t.upcoming }}">{{ t.upcoming }}</b><span>{{ _('впереди') }}</span></div>
 </div>
-<section class="box">
-  <h3>Твоя специализация</h3>
-  {% if t.fav_class %}<ul class="facts"><li><i>{{ t.fav_class.name|cicon }}</i><div><small>Чаще всего ведёшь</small><b>{{ t.fav_class.name }}</b> <em>×{{ t.fav_class.n }}</em></div></li></ul>
-  {% else %}<p class="sub">Пока нет занятий в расписании.</p>{% endif %}
-  <a class="btn" href="{{ url_for('staff.trainer') }}">Мои занятия</a>
+<section class="card section">
+  <div class="card-head"><h3>{{ icon('award') }} {{ _('Твоя специализация') }}</h3></div>
+  {% if t.fav_class %}<ul class="facts"><li><i>{{ t.fav_class.name|cicon }}</i><div><small>{{ _('Чаще всего ведёшь') }}</small><b>{{ t.fav_class.name|tr }}</b> <em>×{{ t.fav_class.n }}</em></div></li></ul>
+  {% else %}<p class="sub">{{ _('Пока нет занятий в расписании.') }}</p>{% endif %}
+  <a class="btn" style="margin-top:16px" href="{{ url_for('staff.trainer') }}">{{ icon('clipboard') }} {{ _('Мои занятия') }}</a>
 </section>
 
 {% else %}
-<div class="stat-grid">
-  <div class="stat"><b>{{ a.clients }}</b><span>клиентов</span></div>
-  <div class="stat"><b>{{ a.trainers }}</b><span>тренеров</span></div>
-  <div class="stat"><b>{{ a.slots }}</b><span>активных занятий</span></div>
-  <div class="stat hot"><b>{{ a.bookings }}</b><span>активных записей</span></div>
-  <div class="stat"><b>{{ a.premium }}</b><span>👑 Premium сейчас</span></div>
-  <div class="stat"><b>{{ a.revenue|tenge }}</b><span>оплат (демо)</span></div>
+<div class="stat-grid" data-stagger>
+  <div class="stat"><span class="s-ico">🎓</span><b data-count="{{ a.clients }}">{{ a.clients }}</b><span>{{ _('клиентов') }}</span></div>
+  <div class="stat"><span class="s-ico">🧑‍🏫</span><b data-count="{{ a.trainers }}">{{ a.trainers }}</b><span>{{ _('тренеров') }}</span></div>
+  <div class="stat"><span class="s-ico">🗓️</span><b data-count="{{ a.slots }}">{{ a.slots }}</b><span>{{ _('активных занятий') }}</span></div>
+  <div class="stat hot"><span class="s-ico">🎟️</span><b data-count="{{ a.bookings }}">{{ a.bookings }}</b><span>{{ _('активных записей') }}</span></div>
+  <div class="stat gold"><span class="s-ico">👑</span><b data-count="{{ a.premium }}">{{ a.premium }}</b><span>{{ _('Premium сейчас') }}</span></div>
+  <div class="stat"><span class="s-ico">💳</span><b>{{ a.revenue|tenge }}</b><span>{{ _('оплат (демо)') }}</span></div>
 </div>
-<section class="box"><h3>Пульс зала</h3>
-  <p class="sub">Управление расписанием — в панели администратора.</p>
-  <a class="btn" href="{{ url_for('staff.admin') }}">Открыть панель</a></section>
+<section class="card section">
+  <div class="card-head"><h3>{{ icon('activity') }} {{ _('Пульс зала') }}</h3></div>
+  <p class="sub">{{ _('Управление расписанием — в панели администратора.') }}</p>
+  <a class="btn" style="margin-top:16px" href="{{ url_for('staff.admin') }}">{{ icon('shield') }} {{ _('Открыть панель') }}</a>
+</section>
 {% endif %}
 {% endblock %}

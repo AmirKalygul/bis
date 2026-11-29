@@ -1,50 +1,64 @@
 {% extends "app_layout.html" %}
-{% from "_macros.html" import avatar %}
-{% block title %}Рейтинг · FitnessIT{% endblock %}
+{% from "_macros.html" import avatar, uname, icon, empty %}
+{% block title %}{{ _('Рейтинг') }} · FitnessIT{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div><span class="kicker">Сезон KBTU</span><h2>Рейтинг <span class="serif">атлетов</span></h2></div>
-</div>
-<p class="sub">XP дают за посещённые занятия, новые дисциплины, достижения, недельные квесты и ежедневные сундуки. Лиги: 🥉 Бронза → 🥈 Серебро (150 XP) → 🥇 Золото (400) → 💎 Алмаз (700).</p>
+<section class="page-head">
+  <div>
+    <span class="kicker">{{ _('Сезон KBTU') }}</span>
+    <h1>{{ _('Рейтинг') }} <span class="grad-text">KBTU</span></h1>
+    <p class="sub">{{ _('XP дают за посещённые занятия, новые дисциплины, достижения, недельные квесты, сундуки и дуэли.') }}</p>
+  </div>
+  <div class="leagues">
+    <span class="league-chip"><span class="lg lg-bronze">🥉 {{ _('Бронза') }}</span></span>
+    <span class="league-chip"><span class="lg lg-silver">🥈 {{ _('Серебро') }}</span><small>150</small></span>
+    <span class="league-chip"><span class="lg lg-gold">🥇 {{ _('Золото') }}</span><small>400</small></span>
+    <span class="league-chip"><span class="lg lg-diamond">💎 {{ _('Алмаз') }}</span><small>700</small></span>
+  </div>
+</section>
 
-{% set podium = board.xp.top[:3] %}
 {% if podium|length == 3 %}
 <div class="podium">
   {% for e in [podium[1], podium[0], podium[2]] %}
-  <div class="pod pod-{{ e.rank if not e.tie else loop.index }} {{ 'me' if e.id == me }}">
-    {{ avatar(e.name, e.frame, 'xl', e.premium) }}
-    <b>{{ e.name }}</b>
-    <small>{{ e.title or e.level.name }}</small>
+  {% set place = 2 if loop.index == 1 else 1 if loop.index == 2 else 3 %}
+  <a class="pod p{{ place }} {{ 'me' if e.id == me }}" href="{{ url_for('social.user_profile', handle=e.handle) }}">
+    {{ avatar(e.name, e.frame, 'xl' if place == 1 else 'lg', e.premium) }}
+    <b>{{ uname(e.name, e.effect) }}</b>
+    <small>{{ (e.title|tr) if e.title else (e.level.name|tr) }}</small>
     <span class="pod-xp">{{ e.xp }} XP</span>
-    <div class="pod-block"><span>{{ {1: '🥇', 2: '🥈', 3: '🥉'}.get(e.rank, e.rank) }}</span></div>
-  </div>
+    <div class="block"><span>{{ {1: '🥇', 2: '🥈', 3: '🥉'}[place] }}</span></div>
+  </a>
   {% endfor %}
 </div>
 {% endif %}
 
-<div class="lb-cols">
-  {% for key, title, unit in [('xp', 'Топ по XP', 'XP'), ('week', 'Неделя: занятий', 'зан.')] %}
-  <section class="box lb">
-    <h3>{{ title }}</h3>
-    {% if board[key].top %}
-    <ol class="lb-list">
-      {% for e in board[key].top %}
-      <li class="{{ 'me' if e.id == me }} {{ 'p' ~ e.rank if e.rank <= 3 and not e.tie }}">
-        <span class="pos">{{ e.rank if e.tie else {1: '🥇', 2: '🥈', 3: '🥉'}.get(e.rank, e.rank) }}</span>
-        {{ avatar(e.name, e.frame, '', e.premium) }}
-        <span class="nm"><b>{{ e.name }}</b><small><span class="lg lg-{{ e.league.code }}">{{ e.league.icon }} {{ e.league.name }}</span> · Ур. {{ e.level.n }}{% if e.title %} · {{ e.title }}{% endif %}</small></span>
-        <span class="sc">{{ e[key] }} <small>{{ unit }}</small></span>
-      </li>
-      {% endfor %}
-    </ol>
-    {% if board[key].mine %}
-    <div class="lb-me"><span>Ты сейчас</span><b>#{{ board[key].mine.rank }} · {{ board[key].mine[key] }} {{ unit }}</b></div>
-    {% endif %}
-    {% else %}
-    <p class="sub">Пока пусто. Запишись на занятие — и стань первым в списке.</p>
-    <a class="btn" href="{{ url_for('home') }}">Выбрать занятие</a>
-    {% endif %}
-  </section>
-  {% endfor %}
+<div class="row" style="justify-content:center; margin-bottom:18px">
+  <nav class="seg" aria-label="{{ _('Рейтинг') }}">
+    <a class="{{ 'on' if tab == 'xp' }}" href="{{ url_for('profile.leaderboard_page', tab='xp') }}">⭐ {{ _('Топ по XP') }}</a>
+    <a class="{{ 'on' if tab == 'week' }}" href="{{ url_for('profile.leaderboard_page', tab='week') }}">🔥 {{ _('Эта неделя') }}</a>
+    <a class="{{ 'on' if tab == 'friends' }}" href="{{ url_for('profile.leaderboard_page', tab='friends') }}">🤝 {{ _('Друзья') }}</a>
+  </nav>
 </div>
+
+{% set b = board[tab] %}
+<section class="card" style="max-width:820px; margin:0 auto">
+  {% if b.top and not (tab == 'friends' and b.top|length < 2) %}
+  <ol class="lb-list" data-stagger>
+    {% for e in b.top %}
+    <li><a class="lb-row {{ 'me' if e.id == me }} {{ 'prem' if e.premium }}" href="{{ url_for('social.user_profile', handle=e.handle) }}">
+      <span class="pos {{ 'medal' if e.rank <= 3 and not e.tie }}">{{ e.rank if e.tie or e.rank > 3 else {1: '🥇', 2: '🥈', 3: '🥉'}[e.rank] }}</span>
+      {{ avatar(e.name, e.frame, 'md', e.premium, e.online) }}
+      <span class="nm"><b>{{ uname(e.name, e.effect) }}</b><small><span class="lg lg-{{ e.league.code }}">{{ e.league.icon }} {{ e.league.name|tr }}</span> · {{ _('Ур.') }} {{ e.level.n }}{% if e.title %} · {{ e.title|tr }}{% endif %}{% if e.streak %} · 🔥 {{ e.streak }}{% endif %}</small></span>
+      <span class="sc">{{ e[b.score] }} <small>{{ 'XP' if b.score == 'xp' else pl(e[b.score], 'занятие') }}</small></span>
+    </a></li>
+    {% endfor %}
+  </ol>
+  {% if b.mine %}
+  <div class="lb-me"><span>{{ _('Ты сейчас') }}</span><b>#{{ b.mine.rank }} · {{ b.mine[b.score] }} {{ 'XP' if b.score == 'xp' else pl(b.mine[b.score], 'занятие') }}</b></div>
+  {% endif %}
+  {% elif tab == 'friends' %}
+  {{ empty('🤝', _('Соревнуйся с друзьями'), _('Добавь друзей — и здесь появится ваш личный рейтинг.'), url_for('social.friends'), _('Найти друзей')) }}
+  {% else %}
+  {{ empty('🏁', _('Пока пусто'), _('Запишись на занятие — и стань первым в списке.'), url_for('home'), _('Выбрать занятие')) }}
+  {% endif %}
+</section>
 {% endblock %}

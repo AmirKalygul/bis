@@ -1,9 +1,11 @@
+{% from "_macros.html" import icon %}
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}
-    <div class="flash {{ category }}" role="status" {% if category in ('xp', 'levelup') %}data-fx="{{ category }}"{% endif %}>
-      <i class="flash-ico">{{ {'success': '✓', 'error': '!', 'xp': '⭐', 'levelup': '🎉', 'limit': '🔒', 'info': 'i'}.get(category, '•') }}</i>
+    <div class="toast {{ category }}" {% if category in ('xp', 'levelup') %}data-fx="{{ category }}"{% endif %}>
+      <i class="t-ico">{{ {'success': '✓', 'error': '!', 'xp': '⭐', 'levelup': '🎉', 'limit': '🔒', 'info': 'i'}.get(category, '•') }}</i>
       <span>{{ message }}</span>
-      {% if category == 'limit' %}<a class="btn small gold" href="{{ url_for('premium.pricing') }}">Premium</a>{% endif %}
+      {% if category == 'limit' %}<a class="btn xs gold" href="{{ url_for('premium.pricing') }}">Premium</a>{% endif %}
+      <button type="button" class="t-x" aria-label="{{ _('Закрыть') }}">{{ icon('x') }}</button>
     </div>
   {% endfor %}
 {% endwith %}

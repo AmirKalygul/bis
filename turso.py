@@ -6,12 +6,14 @@
 строки доступны и по индексу, и по имени колонки (как sqlite3.Row).
 """
 import base64
+import re
 import sqlite3
 import time
 
 import requests
 
 _session = requests.Session()  # keep-alive между запросами: меньше задержка
+_NAMED = re.compile(r"[:@$]([A-Za-z_][A-Za-z0-9_]*)")
 
 
 class Row(tuple):
@@ -87,7 +89,11 @@ def _decode(v):
 def _stmt(sql, params=()):
     stmt = {"sql": sql, "want_rows": True}
     if isinstance(params, dict):
-        stmt["named_args"] = [{"name": ":" + k, "value": _encode(v)} for k, v in params.items()]
+        # sqlite3 молча игнорирует лишние именованные параметры, а Turso отвечает ошибкой
+        # «Number of arguments mismatch». Отправляем только те, что есть в запросе.
+        used = set(_NAMED.findall(sql))
+        stmt["named_args"] = [{"name": ":" + k, "value": _encode(v)}
+                              for k, v in params.items() if k in used]
     elif params:
         stmt["args"] = [_encode(v) for v in params]
     return stmt

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Ошибка {{ code }}{% endblock %}
+{% block title %}{{ _('Ошибка') }} {{ code }} · FitnessIT{% endblock %}
 {% block body %}
-<main class="home">
-  <div class="card">
-    <h2>{{ code }}</h2>
+<main class="error-page">
+  <div>
+    <div class="code">{{ code }}</div>
     <p class="sub">{{ text }}</p>
-    <p class="alt"><a href="{{ url_for('home') }}">На главную</a></p>
+    <a class="btn lg" href="{{ url_for('home') }}">{{ _('На главную') }}</a>
   </div>
 </main>
 {% endblock %}

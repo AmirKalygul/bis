@@ -1,41 +1,38 @@
 {% extends "base.html" %}
-{% from "_macros.html" import theme_toggle %}
+{% from "_macros.html" import theme_toggle, lang_menu, hex, meter, avatar %}
+{% block body_class %}auth-page{% endblock %}
 {% block body %}
-<main class="split">
-  <section class="hero">
-    <div class="brand">
-      <img class="logo" src="{{ url_for('static', filename='logo.svg') }}" alt="FitnessIT" width="36" height="36">
-      <span class="brand-text"><b>FitnessIT</b><small>student gym · KBTU</small></span>
-    </div>
-
-    <div class="hero-copy">
+<main class="auth">
+  <section class="auth-hero">
+    <a class="brand" href="{{ url_for('auth.login') }}">
+      <img src="{{ url_for('static', filename='logo.svg') }}" alt="" width="34" height="34">
+      <span><b>FitnessIT</b><small>STUDENT GYM · KBTU</small></span>
+    </a>
+    <div>
       <span class="kicker">Kazakh-British Technical University · Almaty</span>
-      <h1>Train hard.<br><span class="serif grad">level up.</span></h1>
-      <p>Записывайся на тренировки между парами, качай уровень, открывай сундуки и поднимайся в рейтинге KBTU.</p>
+      <h1 style="margin-top:16px"><span>Train hard.</span><span class="grad-text">Level up.</span></h1>
+      <p class="lead">{{ _('Записывайся на тренировки между парами, качай уровень, открывай сундуки и поднимайся в рейтинге KBTU.') }}</p>
     </div>
-
-    <div class="hero-game">
-      <div class="hg-card">
-        <span class="lvl-n">7</span>
-        <div><b>Чемпион</b><span class="meter"><i style="width: 68%"></i></span><small>612 / 850 XP</small></div>
+    <div class="stage" aria-hidden="true">
+      <div class="float-card fc-1">
+        {{ hex(7, 'gold') }}
+        <div><b>{{ _('Чемпион') }}</b><small>612 / 850 XP</small>{{ meter(72, 'gold') }}</div>
       </div>
-      <div class="hg-row">
-        <span class="hg-chip">🔥 5 нед.</span><span class="hg-chip">🎁 +25 XP</span><span class="hg-chip">🏆 #3</span><span class="hg-chip gold">👑 Premium</span>
-      </div>
+      <div class="float-card fc-2"><span class="big-emoji">🎁</span><div><b>+75 XP</b><small class="gold-text">{{ _('ЛЕГЕНДАРНЫЙ ДРОП! 🌟') }}</small></div></div>
+      <div class="float-card fc-3">{{ avatar('Aigerim S', 'aurora', 'md', True) }}<div><b class="uname fx-gold">Aigerim</b><small>{{ _('Вызов на дуэль ⚔️') }}</small></div></div>
+      <div class="float-card fc-4"><span class="big-emoji">🔥</span><div><b>{{ _('5 недель подряд') }}</b><small>{{ _('Серия не прерывается') }}</small></div></div>
     </div>
-
-    <div class="hero-stats">
-      <div><b>9</b><span>типов занятий</span></div>
-      <div><b>12</b><span>достижений</span></div>
-      <div><b>8</b><span>уровней</span></div>
+    <div class="trust">
+      <div><b>9</b>{{ _('типов занятий') }}</div>
+      <div><b>12</b>{{ _('достижений') }}</div>
+      <div><b>8</b>{{ _('уровней') }}</div>
+      <div><b>3</b>{{ _('языка') }}</div>
     </div>
-    <div class="idcard"><i>🎓</i><span><b>Student access</b><small>только для почты @kbtu.kz</small></span></div>
-    <footer>Gym KBTU · FitnessIT · Almaty — stronger body, sharper mind</footer>
-      </section>
+  </section>
 
-  <section class="panel">
-    {{ theme_toggle() }}
-    <div class="card">
+  <section class="auth-panel">
+    <div class="auth-tools">{{ lang_menu() }}{{ theme_toggle() }}</div>
+    <div class="card auth-card">
       {% block card %}{% endblock %}
     </div>
   </section>

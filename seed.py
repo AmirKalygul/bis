@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from werkzeug.security import generate_password_hash
 
 import booking
+from db import assign_handles, batch, batch_chunks, transaction
 
 USERS = [
     ("Админ", "admin@kbtu.kz", "Admin12345", "admin"),
@@ -96,70 +97,114 @@ def _overlaps(intervals, start, end):
     return any(s < end and e > start for s, e in intervals)
 
 
-def seed(conn):
-    """Идемпотентно добавляет пользователей, залы, типы и занятия."""
-    for name, email, pwd, role in USERS:
-        conn.execute(
-            "INSERT OR IGNORE INTO users (name, email, password_hash, role, email_verified) "
-            "VALUES (?, ?, ?, ?, 1)",
-            (name, email, generate_password_hash(pwd), role),
-        )
-    for row in CLASS_TYPES:
-        conn.execute(
-            "INSERT OR IGNORE INTO class_types (name, description, duration_min, default_capacity) "
-            "VALUES (?, ?, ?, ?)", row)
-    for row in HALLS:
-        conn.execute("INSERT OR IGNORE INTO halls (name, description) VALUES (?, ?)", row)
+SCHEDULE_DAYS = 10   # расписание всегда есть минимум на столько дней вперёд
+_extended = {}       # (база, день) -> уже проверяли сегодня в этом процессе
 
-    types = {r["name"]: r for r in conn.execute("SELECT * FROM class_types")}
-    halls = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM halls")}
-    trainers = {r["email"]: r["id"] for r in conn.execute(
-        "SELECT id, email FROM users WHERE role = 'trainer'")}
 
-    # Старые занятия без зала привязываем к залу по типу занятия
-    for name, hall in CLASS_HALL.items():
-        conn.execute(
-            "UPDATE slots SET hall_id = ? WHERE hall_id IS NULL AND class_type_id = ?",
-            (halls[hall], types[name]["id"]))
+def plan_slots(conn, day_from, day_to, all_statuses=False):
+    """Занятия по шаблону DAY_PLAN на дни [day_from, day_to] без пересечений по залу и тренеру.
 
-    # Что уже занято, чтобы не создавать пересечения у тренера и в зале
+    Возвращает список INSERT-ов. Уже существующие занятия (в т. ч. созданные админом) не дублируются.
+    all_statuses=True: отменённые занятия тоже считаются занятыми — чтобы автопродление
+    не воскрешало то, что админ отменил.
+    """
+    status = "" if all_statuses else "AND status = 'active'"
+    types, halls, trainers, existing = batch(conn, [
+        ("SELECT * FROM class_types", ()),
+        ("SELECT id, name FROM halls", ()),
+        ("SELECT id, email FROM users WHERE role = 'trainer'", ()),
+        (f"SELECT trainer_id, hall_id, starts_at, ends_at FROM slots "
+         f"WHERE starts_at >= ? AND starts_at < ? {status}",
+         (day_from.isoformat(), (day_to + timedelta(days=2)).isoformat())),
+    ])
+    types = {r["name"]: r for r in types.fetchall()}
+    halls = {r["name"]: r["id"] for r in halls.fetchall()}
+    trainers = {r["email"]: r["id"] for r in trainers.fetchall()}
     busy_trainer, busy_hall = {}, {}
-    for r in conn.execute(
-            "SELECT trainer_id, hall_id, starts_at, ends_at FROM slots "
-            "WHERE status = 'active' AND starts_at > ?", (booking.now_str(),)):
+    for r in existing.fetchall():
         busy_trainer.setdefault(r["trainer_id"], []).append((r["starts_at"], r["ends_at"]))
         busy_hall.setdefault(r["hall_id"], []).append((r["starts_at"], r["ends_at"]))
 
-    for d in range(1, 8):
-        day = date.today() + timedelta(days=d)
+    now_s = booking.now_str()
+    out = []
+    day = day_from
+    while day <= day_to:
         for i, (hour, minute, class_name) in enumerate(DAY_PLAN):
             if day.weekday() == 6 and not SUNDAY_FROM <= hour < SUNDAY_TO:
                 continue
-            ct = types[class_name]
-            hall_id = halls[CLASS_HALL[class_name]]
+            ct, hall_id = types.get(class_name), halls.get(CLASS_HALL[class_name])
+            if ct is None or hall_id is None:
+                continue
             start = datetime.combine(day, datetime.min.time()).replace(hour=hour, minute=minute)
             end = start + timedelta(minutes=ct["duration_min"])
             s, e = start.strftime(booking.FMT), end.strftime(booking.FMT)
-            if _overlaps(busy_hall.get(hall_id, []), s, e):
+            if s <= now_s or _overlaps(busy_hall.get(hall_id, []), s, e):
                 continue
             # тренеры, которые ведут это занятие; по кругу, чтобы нагрузка делилась
             pool = [trainers[em] for em, skills in TRAINER_SKILLS.items()
                     if class_name in skills and em in trainers]
             if not pool:
                 continue
-            shift = (d + i) % len(pool)
+            shift = (day.toordinal() + i) % len(pool)
             pool = pool[shift:] + pool[:shift]
             trainer_id = next(
                 (t for t in pool if not _overlaps(busy_trainer.get(t, []), s, e)), None)
             if trainer_id is None:
                 continue
-            conn.execute(
+            out.append((
                 "INSERT INTO slots (class_type_id, trainer_id, hall_id, starts_at, ends_at, capacity) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (ct["id"], trainer_id, hall_id, s, e, ct["default_capacity"]),
-            )
+                (ct["id"], trainer_id, hall_id, s, e, ct["default_capacity"])))
             busy_hall.setdefault(hall_id, []).append((s, e))
             busy_trainer.setdefault(trainer_id, []).append((s, e))
+        day += timedelta(days=1)
+    return out
+
+
+def seed(conn, days=7):
+    """Идемпотентно добавляет пользователей, залы, типы и занятия на days дней вперёд."""
+    # хеш считается долго (scrypt), поэтому по одному на каждый разный пароль
+    hashes = {pwd: generate_password_hash(pwd) for pwd in {u[2] for u in USERS}}
+    with transaction(conn):
+        _seed(conn, hashes, days)
+
+
+def _seed(conn, hashes, days):
+    batch_chunks(conn, [
+        *[("INSERT OR IGNORE INTO users (name, email, password_hash, role, email_verified) "
+           "VALUES (?, ?, ?, ?, 1)", (name, email, hashes[pwd], role))
+          for name, email, pwd, role in USERS],
+        *[("INSERT OR IGNORE INTO class_types (name, description, duration_min, default_capacity) "
+           "VALUES (?, ?, ?, ?)", row) for row in CLASS_TYPES],
+        *[("INSERT OR IGNORE INTO halls (name, description) VALUES (?, ?)", row) for row in HALLS],
+    ])
+    assign_handles(conn)
+
+    # Старые занятия без зала привязываем к залу по типу занятия
+    types = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM class_types")}
+    halls = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM halls")}
+    batch(conn, [("UPDATE slots SET hall_id = ? WHERE hall_id IS NULL AND class_type_id = ?",
+                  (halls[hall], types[name])) for name, hall in CLASS_HALL.items()])
+
+    today = date.today()
+    batch_chunks(conn, plan_slots(conn, today + timedelta(days=1), today + timedelta(days=days)))
+
+
+def ensure_schedule(conn, key="", days=SCHEDULE_DAYS):
+    """Продлевает расписание так, чтобы занятия были на days дней вперёд.
+
+    Вызывается при открытии расписания; реально ходит в базу один раз в день на процесс.
+    Без этого расписание, созданное seed.py, заканчивалось бы через неделю.
+    """
+    today = date.today()
+    if _extended.get(key) == today:
+        return 0
+    stmts = plan_slots(conn, today + timedelta(days=1), today + timedelta(days=days), all_statuses=True)
+    if stmts:
+        with transaction(conn):
+            batch_chunks(conn, stmts)
+    _extended[key] = today
+    return len(stmts)
 
 
 def seed_if_empty(conn):
@@ -174,7 +219,7 @@ if __name__ == "__main__":
     from db import get_db
     with app.app_context():
         if "--extend" in sys.argv:
-            seed(get_db())
+            seed(get_db(), days=SCHEDULE_DAYS)
             print("Залы, тренеры и занятия добавлены")
         else:
             print("Данные добавлены" if seed_if_empty(get_db()) else

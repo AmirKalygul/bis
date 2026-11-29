@@ -1,0 +1,6 @@
+{% from "_macros.html" import person %}
+{% if people %}
+<div class="people">{% for p in people %}{{ person(p, p.rel) }}{% endfor %}</div>
+{% elif q %}
+<p class="sub" style="padding:10px 4px">{{ _('Никого не нашли по запросу «{q}». Попробуй имя или ник без @.', q=q) }}</p>
+{% endif %}

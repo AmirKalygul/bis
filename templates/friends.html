@@ -1,0 +1,135 @@
+{% extends "app_layout.html" %}
+{% from "_macros.html" import avatar, uname, hex, icon, empty, person %}
+{% block title %}{{ _('Друзья') }} · FitnessIT{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div>
+    <span class="kicker">{{ _('Сообщество KBTU') }}</span>
+    <h1>{{ _('Друзья') }} <span class="grad-text">& {{ _('дуэли') }}</span></h1>
+    <p class="sub">{{ _('Находи однокурсников по имени или нику, вызывай на дуэль недели и пиши в чат.') }}</p>
+  </div>
+  <button type="button" class="btn ghost" data-copy="{{ url_for('social.user_profile', handle=g.user['handle']) }}">{{ icon('link') }} {{ _('Мой профиль: @{h}', h=g.user['handle']) }}</button>
+</section>
+
+<div class="social-layout">
+  <div class="stack">
+    <section class="card">
+      <form method="get" action="{{ url_for('social.friends') }}" class="search-box" role="search">
+        {{ icon('search') }}
+        <input type="search" name="q" value="{{ q }}" placeholder="{{ _('Найти по имени или @нику…') }}" autocomplete="off" data-live-search aria-label="{{ _('Поиск людей') }}">
+      </form>
+      <div id="search-results" style="margin-top:12px" {{ 'hidden' if results is none }}>
+        {% if results is not none %}{% with people=results %}{% include "_people.html" %}{% endwith %}{% endif %}
+      </div>
+    </section>
+
+    {% if incoming %}
+    <section class="card">
+      <div class="card-head"><h3>{{ icon('user-plus') }} {{ _('Заявки в друзья') }} <span class="badge">{{ incoming|length }}</span></h3></div>
+      <div class="people">{% for p in incoming %}{{ person(p, 'incoming') }}{% endfor %}</div>
+    </section>
+    {% endif %}
+
+    {% if duels %}
+    <section>
+      <div class="section-head"><h2>⚔️ {{ _('Дуэли недели') }}</h2><span class="count">{{ _('победителю +40 XP, ничья +15') }}</span></div>
+      <div class="stack" style="gap:12px">
+      {% for d in duels %}
+        {% set lead_me = d.mine > d.theirs %}{% set lead_them = d.theirs > d.mine %}
+        <article class="duel {{ d.result or '' }}" data-reveal>
+          <div class="side {{ 'lead' if lead_me }}">
+            {{ avatar(g.user['name'], hud.frame if hud else 'none', 'lg', hud and hud.premium) }}
+            <b>{{ _('Ты') }}</b><span class="score">{{ d.mine }}</span>
+          </div>
+          <span class="vs">VS</span>
+          <a class="side {{ 'lead' if lead_them }}" href="{{ url_for('social.user_profile', handle=d.other.handle) }}" style="color:inherit">
+            {{ avatar(d.other.name, d.other.frame, 'lg', d.other.premium, d.other.online) }}
+            <b>{{ uname(d.other.name, d.other.effect) }}</b><span class="score">{{ d.theirs }}</span>
+          </a>
+          <div class="d-foot">
+            {% if d.status == 'pending' and d.incoming %}
+              <span>{{ _('{name} вызывает тебя на дуэль!', name=d.other.name) }}</span>
+              <form method="post" action="{{ url_for('social.accept_duel', did=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm" type="submit">⚔️ {{ _('Принять') }}</button></form>
+              <form method="post" action="{{ url_for('social.decline_duel', did=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" type="submit">{{ _('Отказаться') }}</button></form>
+            {% elif d.status == 'pending' %}
+              <span>⏳ {{ _('Ждём ответа соперника') }}</span>
+              <form method="post" action="{{ url_for('social.decline_duel', did=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost xs" type="submit">{{ _('Отменить') }}</button></form>
+            {% elif d.finished %}
+              {% if d.result == 'win' %}<span class="chip mint">🏆 {{ _('Победа! +40 XP') }}</span>
+              {% elif d.result == 'lose' %}<span class="chip">{{ _('Поражение — реванш на этой неделе?') }}</span>
+              {% else %}<span class="chip gold">🤝 {{ _('Ничья: +15 XP обоим') }}</span>{% endif %}
+            {% else %}
+              <span class="chip violet">🔥 {{ _('Идёт дуэль') }} · {{ _('осталось {n} дн.', n=d.days_left) }}</span>
+            {% endif %}
+          </div>
+        </article>
+      {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    <section>
+      <div class="section-head"><h2>{{ _('Мои друзья') }}</h2><span class="count">{{ friends|length }}</span></div>
+      {% if friends %}
+      <div class="friend-grid" data-stagger>
+        {% for f in friends %}
+        <article class="friend {{ 'prem' if f.premium }}">
+          <a class="f-top" href="{{ url_for('social.user_profile', handle=f.handle) }}">
+            {{ avatar(f.name, f.frame, 'md', f.premium, f.online) }}
+            <span><b>{{ uname(f.name, f.effect) }}</b><small>@{{ f.handle }}{% if f.online %} · <span class="mint-text">{{ _('в сети') }}</span>{% endif %}</small></span>
+          </a>
+          <div class="f-stats">
+            <span class="chip violet">{{ _('Ур.') }} {{ f.level.n }}</span>
+            <span class="chip"><span class="lg lg-{{ f.league.code }}">{{ f.league.icon }} {{ f.league.name|tr }}</span></span>
+            {% if f.streak %}<span class="chip">🔥 {{ f.streak }}</span>{% endif %}
+            <span class="chip">{{ _('неделя: {n}', n=f.week_done) }}</span>
+          </div>
+          <div class="f-act">
+            <a class="btn sm" href="{{ url_for('social.messages', handle=f.handle) }}">{{ icon('message') }} {{ _('Написать') }}</a>
+            {% if can_duel and g.user['role'] == 'client' and f.id not in dueling %}
+            <form method="post" action="{{ url_for('social.new_duel', uid=f.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" type="submit">⚔️ {{ _('Дуэль') }}</button></form>
+            {% endif %}
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="card">{{ empty('🤝', _('Пока без друзей'), _('Найди однокурсников через поиск выше или прямо в рейтинге.'), url_for('profile.leaderboard_page'), _('Открыть рейтинг')) }}</div>
+      {% endif %}
+    </section>
+
+    {% if outgoing %}
+    <section class="card">
+      <div class="card-head"><h3>{{ icon('send') }} {{ _('Отправленные заявки') }}</h3></div>
+      <div class="people">{% for p in outgoing %}{{ person(p, 'outgoing') }}{% endfor %}</div>
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="stack">
+    <section class="card">
+      <div class="card-head"><h3>{{ icon('activity') }} {{ _('Лента друзей') }}</h3></div>
+      {% if feed %}
+      <ul class="feed">
+        {% for it in feed %}
+        <li>
+          <a href="{{ url_for('social.user_profile', handle=it.who.handle) }}">{{ avatar(it.who.name, it.who.frame, 'sm', it.who.premium) }}</a>
+          <span class="f-txt"><b>{{ it.who.name }}</b> {{ _('сходил(а) на') }} {{ it.class_name|cicon }} <b>{{ it.class_name|tr }}</b></span>
+          <span class="f-when">{{ it.starts_at[8:10] }}.{{ it.starts_at[5:7] }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="sub">{{ _('Здесь появятся тренировки твоих друзей за неделю.') }}</p>
+      {% endif %}
+    </section>
+
+    {% if suggest %}
+    <section class="card">
+      <div class="card-head"><h3>{{ icon('sparkles') }} {{ _('Недавно в зале') }}</h3></div>
+      <div class="people">{% for p in suggest %}{{ person(p, 'none') }}{% endfor %}</div>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

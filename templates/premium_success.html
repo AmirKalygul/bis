@@ -1,20 +1,21 @@
 {% extends "app_layout.html" %}
-{% block title %}Premium активирован · FitnessIT{% endblock %}
+{% from "_macros.html" import icon %}
+{% block title %}{{ _('Premium активирован') }} · FitnessIT{% endblock %}
 {% block content %}
-<section class="success-page" data-confetti="1">
-  <div class="success-badge">👑</div>
-  <span class="kicker">Оплата прошла</span>
-  <h2>Добро пожаловать в <span class="serif grad-gold">Premium</span></h2>
-  <p class="sub">Тариф «{{ plan.name }}» действует до <b>{{ until }}</b>. Начислено <b class="xp-c">+{{ bonus }} XP</b>.</p>
+<section class="success-page" data-confetti="gold">
+  <div class="crown-3d" aria-hidden="true">👑</div>
+  <span class="kicker">{{ _('Оплата прошла') }}</span>
+  <h1>{{ _('Добро пожаловать в') }} <span class="grad-text">Premium</span></h1>
+  <p class="sub">{{ _('Тариф «{plan}» действует до {date}.', plan=plan.name|tr, date=until) }} <b class="gold-text">+{{ bonus }} XP</b></p>
   <div class="receipt">
-    <div><span>Тариф</span><b>Premium · {{ plan.name }}</b></div>
-    <div><span>Сумма</span><b>{{ sub['price']|tenge }}</b></div>
-    <div><span>Способ</span><b>{{ 'Kaspi QR' if sub['card_last4'] == 'KASP' else 'Карта •••• ' ~ sub['card_last4'] }}</b></div>
-    <div><span>Номер заказа</span><b>FIT-{{ '%05d'|format(sub['id']) }}</b></div>
+    <div><span>{{ _('Тариф') }}</span><b>Premium · {{ plan.name|tr }}</b></div>
+    <div><span>{{ _('Сумма') }}</span><b>{{ sub['price']|tenge }}</b></div>
+    <div><span>{{ _('Способ') }}</span><b>{{ 'Kaspi QR' if sub['card_last4'] == 'KASP' else _('Карта') ~ ' •••• ' ~ sub['card_last4'] }}</b></div>
+    <div><span>{{ _('Номер заказа') }}</span><b class="mono">FIT-{{ '%05d'|format(sub['id']) }}</b></div>
   </div>
-  <div class="success-actions">
-    <a class="btn" href="{{ url_for('home') }}">Записаться без лимитов</a>
-    <a class="btn ghost-btn" href="{{ url_for('profile.profile') }}#style">Надеть золотую рамку</a>
+  <div class="row" style="justify-content:center">
+    <a class="btn" href="{{ url_for('home') }}">{{ icon('calendar') }} {{ _('Записаться без лимитов') }}</a>
+    <a class="btn gold" href="{{ url_for('profile.profile') }}#style">{{ icon('palette') }} {{ _('Выбрать золотую рамку') }}</a>
   </div>
 </section>
 {% endblock %}

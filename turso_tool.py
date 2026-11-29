@@ -23,7 +23,8 @@ load_dotenv(BASE / ".env")
 import turso  # noqa: E402
 from db import SCHEMA  # noqa: E402
 
-TABLES = ["users", "class_types", "halls", "slots", "bookings", "subscriptions", "bonus_xp"]
+TABLES = ["users", "class_types", "halls", "slots", "bookings", "subscriptions", "bonus_xp",
+          "friendships", "messages", "duels"]
 LOCAL = BASE / "instance" / "fitnessit.db"
 CHUNK = 150
 URL, TOKEN = os.environ.get("TURSO_DATABASE_URL", ""), os.environ.get("TURSO_AUTH_TOKEN", "")
@@ -112,7 +113,7 @@ def pull():
 
 def delete_user(email, yes=False):
     """Удаляет аккаунт студента. Напрямую строку users не удалить: на неё ссылаются записи на занятия,
-    подписки и бонусный XP, поэтому сначала удаляем их, всё одной транзакцией."""
+    подписки, бонусный XP, друзья, сообщения и дуэли, поэтому сначала удаляем их, всё одной транзакцией."""
     email = email.strip().lower()
     r = remote()
     ucur, pcur = r.batch([("SELECT id, name, role FROM users WHERE email = ?", (email,)),
@@ -123,15 +124,20 @@ def delete_user(email, yes=False):
     if user is not None and user["role"] != "client":
         sys.exit(f"✗ {email} — это {user['role']}. Тренеров и админов эта команда не удаляет: на них завязано расписание.")
 
-    what = f"аккаунт «{user['name']}» с записями, подписками и XP" if user else "незавершённая регистрация"
+    what = (f"аккаунт «{user['name']}» с записями, подписками, XP, друзьями и сообщениями"
+            if user else "незавершённая регистрация")
     print(f"Будет удалено: {email} — {what}.")
     if not yes and input("Удалить? Напиши «да»: ").strip().lower() not in ("да", "д", "y", "yes"):
         sys.exit("Отменено, ничего не удалено.")
 
     stmts = []
     if user is not None:
-        stmts += [(f"DELETE FROM {t} WHERE user_id = ?", (user["id"],))
+        uid = user["id"]
+        stmts += [(f"DELETE FROM {t} WHERE user_id = ?", (uid,))
                   for t in ("bookings", "subscriptions", "bonus_xp")]
+        stmts += [("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?", (uid, uid)),
+                  ("DELETE FROM messages WHERE sender_id = ? OR recipient_id = ?", (uid, uid)),
+                  ("DELETE FROM duels WHERE challenger_id = ? OR opponent_id = ?", (uid, uid))]
     stmts.append(("DELETE FROM signup_codes WHERE email = ?", (email,)))
     if user is not None:
         stmts.append(("DELETE FROM users WHERE id = ?", (user["id"],)))

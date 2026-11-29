@@ -17,8 +17,9 @@ from flask import (Blueprint, current_app, flash, g, redirect, render_template,
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import mailer
-from db import batch, get_db
+from db import batch, get_db, unique_handle
 from extensions import limiter
+from i18n import _
 
 bp = Blueprint("auth", __name__)
 
@@ -35,23 +36,62 @@ TS = "%Y-%m-%d %H:%M:%S"
 
 
 # ---------- пользователь в запросе ----------
+USER_COLS = ("id, name, email, role, email_verified, title, frame, banner, effect, "
+             "COALESCE(handle, 'id' || id) AS handle, lang, "
+             "created_at, last_seen")
+# частые фоновые запросы (чат, счётчики): им не нужна статистика игрока — меньше работы базе
+LIGHT_ENDPOINTS = {"social.api_pulse", "social.api_chat", "social.api_send"}
+SEEN_EVERY = timedelta(minutes=2)  # как часто обновлять «был в сети»
+
+
 @bp.before_app_request
 def load_user():
     user_id = session.get("user_id")
     g.user = None
+    g.badges = {}
     if request.endpoint == "static":
         return  # CSS/JS/картинкам пользователь не нужен — не ходим в базу
     if user_id is not None:
         import game
-        # пользователь + данные для шапки одним обращением к базе (важно для облачной Turso)
+        now = _now()
+        monday = (now.date() - timedelta(days=now.weekday())).isoformat()
+        light = request.endpoint in LIGHT_ENDPOINTS
+        # пользователь, счётчики для шапки, отметка «в сети» и статистика — одним обращением к базе
         res = batch(get_db(), [
-            ("SELECT id, name, email, role, email_verified, title, frame, created_at FROM users WHERE id = ?",
-             (user_id,)),
-            *game.client_queries(user_id),
+            (f"SELECT {USER_COLS} FROM users WHERE id = ?", (user_id,)),
+            ("SELECT (SELECT COUNT(*) FROM messages WHERE recipient_id = ? AND read_at IS NULL), "
+             "(SELECT COUNT(*) FROM friendships WHERE addressee_id = ? AND status = 'pending'), "
+             "(SELECT COUNT(*) FROM duels WHERE opponent_id = ? AND status = 'pending' AND week = ?)",
+             (user_id, user_id, user_id, monday)),
+            ("UPDATE users SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)",
+             (now.strftime(TS), user_id, (now - SEEN_EVERY).strftime(TS))),
+            *([] if light else game.client_queries(user_id)),
         ])
         g.user = res[0].fetchone()
-        if g.user is not None and g.user["role"] == "client":
-            g.prefetch = (g.user["id"], [c.fetchall() for c in res[1:]])
+        if g.user is None:
+            return
+        msgs, reqs, duels = res[1].fetchone()
+        g.badges = {"messages": msgs, "requests": reqs, "duels": duels, "social": reqs + duels}
+        if g.user["role"] == "client" and not light:
+            g.prefetch = (g.user["id"], [c.fetchall() for c in res[3:]])
+
+
+def start_session(user_id):
+    """Новая сессия после входа: всё старое стираем, но выбранный язык оставляем."""
+    lang = session.get("lang")
+    session.clear()
+    session.permanent = True  # не разлогинивать при закрытии браузера (30 дней)
+    session["user_id"] = user_id
+    if lang:
+        session["lang"] = lang
+        get_db().execute("UPDATE users SET lang = ? WHERE id = ? AND lang IS NULL", (lang, user_id))
+
+
+def reset_session():
+    lang = session.get("lang")
+    session.clear()
+    if lang:
+        session["lang"] = lang
 
 
 def login_required(view):
@@ -70,8 +110,8 @@ def verified_required(view):
         if g.user is None:
             return redirect(url_for("auth.login"))
         if not g.user["email_verified"]:
-            session.clear()
-            flash("Сначала подтверди почту кодом из письма.", "error")
+            reset_session()
+            flash(_("Сначала подтверди почту кодом из письма."), "error")
             return redirect(url_for("auth.login"))
         return view(*args, **kwargs)
     return wrapped
@@ -96,10 +136,10 @@ def issue_code(conn, email, name, password_hash):
         "VALUES (?, ?, ?, ?, ?, ?, 0)",
         (email, name, password_hash, _code_hash(email, code),
          (now + CODE_TTL).strftime(TS), now.strftime(TS)))
-    sent = mailer.send(email, f"{code} — код для FitnessIT KBTU", "code",
+    sent = mailer.send(email, _("{code} — код для FitnessIT KBTU", code=code), "code",
                        name=name, code=code, minutes=int(CODE_TTL.total_seconds() // 60))
     if not sent and not mailer.configured() and current_app.debug:
-        flash(f"Почта не настроена. Код для теста: {code}", "info")
+        flash(_("Почта не настроена. Код для теста: {code}", code=code), "info")
     return sent
 
 
@@ -112,19 +152,19 @@ def _pending():
 
 def _validate(name, email, password, confirm):
     if not name or not email or not password:
-        return "Заполните все поля."
+        return _("Заполните все поля.")
     if len(name) > MAX_NAME:
-        return f"Имя не длиннее {MAX_NAME} символов."
+        return _("Имя не длиннее {n} символов.", n=MAX_NAME)
     if len(email) > MAX_EMAIL or not EMAIL_RE.match(email):
-        return "Введите корректный email."
+        return _("Введите корректный email.")
     if not email.endswith(EMAIL_DOMAIN):
-        return f"Нужен университетский email вида you{EMAIL_DOMAIN}."
+        return _("Нужен университетский email вида you{domain}.", domain=EMAIL_DOMAIN)
     if len(password) < MIN_PASSWORD:
-        return f"Пароль — минимум {MIN_PASSWORD} символов."
+        return _("Пароль — минимум {n} символов.", n=MIN_PASSWORD)
     if len(password) > MAX_PASSWORD:
-        return f"Пароль не длиннее {MAX_PASSWORD} символов."
+        return _("Пароль не длиннее {n} символов.", n=MAX_PASSWORD)
     if password != confirm:
-        return "Пароли не совпадают."
+        return _("Пароли не совпадают.")
     return None
 
 
@@ -147,14 +187,14 @@ def register():
         if error is None:
             user = conn.execute("SELECT email_verified FROM users WHERE email = ?", (email,)).fetchone()
             if user is not None and user["email_verified"]:
-                error = "Аккаунт с таким email уже существует. Войдите."
+                error = _("Аккаунт с таким email уже существует. Войдите.")
         if error is None:
             if issue_code(conn, email, name, generate_password_hash(password)):
-                flash(f"Мы отправили 6-значный код на {email}. Письмо может идти несколько минут, "
-                      "проверь и папку «Нежелательная почта».", "success")
+                flash(_("Мы отправили 6-значный код на {email}. Письмо может идти несколько минут, "
+                        "проверь и папку «Нежелательная почта».", email=email), "success")
             else:
-                flash("Не удалось отправить письмо. Нажми «Отправить код ещё раз».", "error")
-            session.clear()
+                flash(_("Не удалось отправить письмо. Нажми «Отправить код ещё раз»."), "error")
+            reset_session()
             session["signup_email"] = email
             return redirect(url_for("auth.confirm"))
         flash(error, "error")
@@ -177,7 +217,7 @@ def confirm():
             # код уже принят (например, форма ушла дважды): сессию не трогаем,
             # чтобы не затереть вход, который выдал первый запрос
             return redirect(url_for("home"))
-        flash("Начни регистрацию заново.", "error")
+        flash(_("Начни регистрацию заново."), "error")
         return redirect(url_for("auth.register"))
 
     if request.method == "POST":
@@ -185,21 +225,21 @@ def confirm():
         conn = get_db()
         now = _now().strftime(TS)
         if row["expires_at"] < now:
-            flash("Код устарел. Нажми «Отправить код ещё раз».", "error")
+            flash(_("Код устарел. Нажми «Отправить код ещё раз»."), "error")
         elif row["attempts"] >= MAX_ATTEMPTS:
-            flash("Слишком много попыток. Запроси новый код.", "error")
+            flash(_("Слишком много попыток. Запроси новый код."), "error")
         elif len(code) != 6 or not hmac.compare_digest(_code_hash(row["email"], code), row["code_hash"]):
             conn.execute("UPDATE signup_codes SET attempts = attempts + 1 WHERE email = ?", (row["email"],))
             left = MAX_ATTEMPTS - row["attempts"] - 1
-            flash(f"Неверный код. Осталось попыток: {left}." if left > 0
-                  else "Неверный код. Попытки закончились — запроси новый.", "error")
+            flash(_("Неверный код. Осталось попыток: {n}.", n=left) if left > 0
+                  else _("Неверный код. Попытки закончились — запроси новый."), "error")
         else:
             existing = conn.execute("SELECT id, email_verified FROM users WHERE email = ?",
                                     (row["email"],)).fetchone()
             if existing is not None and existing["email_verified"]:
                 conn.execute("DELETE FROM signup_codes WHERE email = ?", (row["email"],))
-                session.clear()
-                flash("Аккаунт уже подтверждён. Войдите.", "success")
+                reset_session()
+                flash(_("Аккаунт уже подтверждён. Войдите."), "success")
                 return redirect(url_for("auth.login"))
             try:
                 if existing is not None:  # старый неподтверждённый аккаунт
@@ -208,17 +248,18 @@ def confirm():
                     user_id = existing["id"]
                 else:
                     cur = conn.execute(
-                        "INSERT INTO users (name, email, password_hash, email_verified) VALUES (?, ?, ?, 1)",
-                        (row["name"], row["email"], row["password_hash"]))
+                        "INSERT INTO users (name, email, password_hash, email_verified, handle) "
+                        "VALUES (?, ?, ?, 1, ?)",
+                        (row["name"], row["email"], row["password_hash"], unique_handle(conn, row["email"])))
                     user_id = cur.lastrowid
             except sqlite3.IntegrityError:
                 # параллельный запрос с тем же кодом уже создал аккаунт — не трогаем сессию
                 return redirect(url_for("home"))
             conn.execute("DELETE FROM signup_codes WHERE email = ?", (row["email"],))
             game.give_bonus(conn, user_id, "verify", game.VERIFY_BONUS)
-            session.clear()
-            session["user_id"] = user_id
-            flash(f"Добро пожаловать, {row['name']}! Почта подтверждена: +{game.VERIFY_BONUS} XP 🎉", "levelup")
+            start_session(user_id)
+            flash(_("Добро пожаловать, {name}! Почта подтверждена: +{xp} XP 🎉",
+                    name=row["name"], xp=game.VERIFY_BONUS), "levelup")
             return redirect(url_for("home"))
 
     wait = 0
@@ -238,12 +279,12 @@ def resend_code():
         return redirect(url_for("auth.register"))
     left = (datetime.strptime(row["sent_at"], TS) + RESEND_AFTER - _now()).total_seconds()
     if left > 0:
-        flash(f"Новый код можно запросить через {int(left) + 1} с. "
-              "Прошлое письмо может ещё идти, проверь «Нежелательную почту».", "error")
+        flash(_("Новый код можно запросить через {n} с. "
+                "Прошлое письмо может ещё идти, проверь «Нежелательную почту».", n=int(left) + 1), "error")
     elif issue_code(get_db(), row["email"], row["name"], row["password_hash"]):
-        flash(f"Новый код отправлен на {row['email']}.", "success")
+        flash(_("Новый код отправлен на {email}.", email=row["email"]), "success")
     else:
-        flash("Не удалось отправить письмо. Попробуй позже.", "error")
+        flash(_("Не удалось отправить письмо. Попробуй позже."), "error")
     return redirect(url_for("auth.confirm"))
 
 
@@ -264,17 +305,20 @@ def login():
         ).fetchone()
 
         if user is None or not check_password_hash(user["password_hash"], password):
-            flash("Неверный email или пароль.", "error")
+            flash(_("Неверный email или пароль."), "error")
         elif not user["email_verified"]:
-            # аккаунт, созданный до появления кодов: сначала подтверждение
-            issue_code(conn, email, user["name"], user["password_hash"])
-            session.clear()
+            # аккаунт, созданный до появления кодов: сначала подтверждение.
+            # Свежий код не перевыпускаем — иначе каждый вход слал бы новое письмо.
+            pending = conn.execute("SELECT sent_at FROM signup_codes WHERE email = ?", (email,)).fetchone()
+            fresh = pending and datetime.strptime(pending["sent_at"], TS) + RESEND_AFTER > _now()
+            if not fresh:
+                issue_code(conn, email, user["name"], user["password_hash"])
+            reset_session()
             session["signup_email"] = email
-            flash(f"Подтверди почту: код отправлен на {email}.", "success")
+            flash(_("Подтверди почту: код отправлен на {email}.", email=email), "success")
             return redirect(url_for("auth.confirm"))
         else:
-            session.clear()
-            session["user_id"] = user["id"]
+            start_session(user["id"])
             return redirect(url_for("home"))
 
     return render_template("login.html", email=email)
@@ -282,5 +326,5 @@ def login():
 
 @bp.route("/logout", methods=("POST",))
 def logout():
-    session.clear()
+    reset_session()
     return redirect(url_for("auth.login"))

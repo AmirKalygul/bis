@@ -1,78 +1,108 @@
 {% extends "app_layout.html" %}
-{% block title %}Расписание · FitnessIT{% endblock %}
+{% from "_macros.html" import icon, meter, avatar, empty %}
+{% block title %}{{ _('Расписание') }} · FitnessIT{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div><span class="kicker">Выбери тренировку</span><h2>Твоё <span class="serif">расписание</span></h2></div>
+<section class="page-head">
+  <div>
+    <span class="kicker">{{ _('Выбери тренировку') }}</span>
+    <h1>{{ _('Расписание') }} <span class="grad-text">KBTU</span></h1>
+    <p class="sub">{{ _('Записывайся в один клик — XP начислится после тренировки.') }}</p>
+  </div>
   {% if plan %}
     {% if plan.premium %}
-    <div class="plan-pill premium"><i>👑</i><span><b>Premium</b><small>безлимит · x1.5 XP</small></span></div>
+    <div class="plan-pill premium"><span class="pp-ico">👑</span><span><b class="gold-text">Premium</b><small>{{ _('безлимит · x1.5 XP') }}</small></span></div>
     {% else %}
-    <a class="plan-pill" href="{{ url_for('premium.pricing') }}" title="Неделя {{ plan.week }}">
-      <span><b>Free · {{ plan.used }}/{{ plan.limit }}</b><small>записей на неделю {{ plan.week }}</small></span>
+    <a class="plan-pill" href="{{ url_for('premium.pricing') }}" title="{{ _('Неделя') }} {{ plan.week }}">
+      <span><b>Free · {{ plan.used }}/{{ plan.limit }}</b><small>{{ _('записей на неделю') }} {{ plan.week }}</small></span>
       <span class="pips">{% for i in range(plan.limit) %}<i class="{{ 'on' if i < plan.used }}"></i>{% endfor %}</span>
-      <em>Безлимит →</em>
+      <em>{{ _('Безлимит →') }}</em>
     </a>
     {% endif %}
   {% endif %}
-</div>
-<form class="filters" method="get" action="{{ url_for('home') }}">
-  <label>Тип
-    <select name="type"><option value="">Все</option>
-      {% for t in types %}<option value="{{ t['id'] }}" {{ 'selected' if f.type == t['id'] }}>{{ t['name'] }}</option>{% endfor %}
-    </select></label>
-  <label>Тренер
-    <select name="trainer"><option value="">Все</option>
-      {% for t in trainers %}<option value="{{ t['id'] }}" {{ 'selected' if f.trainer == t['id'] }}>{{ t['name'] }}</option>{% endfor %}
-    </select></label>
-  <label>Зал
-    <select name="hall"><option value="">Все</option>
-      {% for h in halls %}<option value="{{ h['id'] }}" {{ 'selected' if f.hall == h['id'] }}>{{ h['name'] }}</option>{% endfor %}
-    </select></label>
+</section>
+
+<form class="card filters" method="get" action="{{ url_for('home') }}" data-autosubmit>
+  <div class="f">
+    <label for="f-type">{{ _('Тип') }}</label>
+    <select id="f-type" name="type"><option value="">{{ _('Все занятия') }}</option>
+      {% for t in types %}<option value="{{ t['id'] }}" {{ 'selected' if f.type == t['id'] }}>{{ t['name']|cicon }} {{ t['name']|tr }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="f">
+    <label for="f-trainer">{{ _('Тренер') }}</label>
+    <select id="f-trainer" name="trainer"><option value="">{{ _('Все тренеры') }}</option>
+      {% for t in trainers %}<option value="{{ t['id'] }}" {{ 'selected' if f.trainer == t['id'] }}>{{ t['name']|pname }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="f">
+    <label for="f-hall">{{ _('Зал') }}</label>
+    <select id="f-hall" name="hall"><option value="">{{ _('Все залы') }}</option>
+      {% for h in halls %}<option value="{{ h['id'] }}" {{ 'selected' if f.hall == h['id'] }}>{{ h['name']|tr }}</option>{% endfor %}
+    </select>
+  </div>
   <input type="hidden" name="day" value="{{ f.day }}">
-  <label class="check"><input type="checkbox" name="free" value="1" {{ 'checked' if f.free }}> Только со свободными местами</label>
-  <button type="submit">Показать</button>
-  <a class="reset" href="{{ url_for('home', day=f.day) }}">Сбросить</a>
+  <label class="switch"><input type="checkbox" name="free" value="1" {{ 'checked' if f.free }}><i></i><span>{{ _('Только со свободными местами') }}</span></label>
+  <div class="f-actions">
+    <button type="submit" class="btn sm js-hide">{{ icon('filter') }} {{ _('Показать') }}</button>
+    {% if f.any %}<a class="reset" href="{{ url_for('home', day=f.day) }}">{{ icon('x') }} {{ _('Сбросить') }}</a>{% endif %}
+  </div>
 </form>
 
-<nav class="daytabs" aria-label="Дни недели">
-  {% for tab in tabs %}
-    <a class="daytab {{ 'active' if tab.active }}" href="{{ tab.url }}" {{ 'aria-current=date' if tab.active }}>
-      <span class="wd">{{ tab.weekday }}</span>
+<nav class="daytabs" aria-label="{{ _('Дни недели') }}">
+  {% for tab in tabs %}<a class="daytab {{ 'active' if tab.active }}" href="{{ tab.url }}" {{ 'aria-current=date' if tab.active }}>
+      <span class="wd">{{ tab.weekday|tr }}</span>
       <span class="num">{{ tab.num }}</span>
-      {% if tab.today %}<span class="tag">сегодня</span>{% endif %}
-    </a>
-  {% endfor %}
+      {% if tab.today %}<span class="tag">{{ _('сегодня') }}</span>{% endif %}
+    </a>{% endfor %}
 </nav>
 
-<h3 class="day">{{ day_label }}</h3>
-<div class="slots">
+<div class="day-label">{{ day_label }} · {{ slots|length }} {{ pl(slots|length, 'занятие') }}</div>
+<div class="slot-list" data-stagger>
 {% for s in slots %}
-  {% set free = s.capacity - s.taken %}
-  <div class="slot {{ 'past' if s.past }}" style="--h: {{ s.class_name|chue }}">
-    <i class="emoji">{{ s.class_name|cicon }}</i>
-    <div class="time">{{ s.starts_at[11:] }}–{{ s.ends_at[11:] }}</div>
-    <div class="info"><b>{{ s.class_name }}</b><small>{{ s.trainer_name }}{% if s.hall_name %} · {{ s.hall_name }}{% endif %} · {{ s.description }}</small></div>
-    {% if s.past %}
-      <div class="seats muted">Занятие прошло</div>
-    {% else %}
-      <div class="seats {{ 'full' if free <= 0 }}">{{ 'Мест нет' if free <= 0 else 'Свободно: ' ~ free ~ ' из ' ~ s.capacity }}</div>
-    {% endif %}
-    {% if g.user['role'] == 'client' %}
+  {% set low = not s.past and s.free > 0 and s.free <= 2 %}
+  <article class="slot {{ 'past' if s.past }} {{ 'mine' if s.mine }}" style="--h: {{ s.class_name|chue }}">
+    <div class="slot-time"><b>{{ s.starts_at[11:] }}</b><small>{{ s.ends_at[11:] }}</small></div>
+    <div class="slot-ico" aria-hidden="true">{{ s.class_name|cicon }}</div>
+    <div class="slot-main">
+      <h3><b>{{ s.class_name|tr }}</b>{% if s.mine %}<span class="chip mint">{{ icon('check') }} {{ _('Ты записан') }}</span>{% endif %}{% if low %}<span class="chip gold">🔥 {{ _('Почти всё занято') }}</span>{% endif %}</h3>
+      <p class="slot-meta">
+        <span>{{ icon('user') }}{{ s.trainer_name|pname }}</span>
+        {% if s.hall_name %}<span>{{ icon('pin') }}{{ s.hall_name|tr }}</span>{% endif %}
+      </p>
+      {% if s.description %}<p class="slot-desc">{{ s.description|tr }}</p>{% endif %}
+      {% if s.friends %}
+      <div class="going">
+        <span class="stack-av">{% for fr in s.friends[:4] %}<a href="{{ url_for('social.user_profile', handle=fr.handle) }}" title="{{ fr.name }}">{{ avatar(fr.name, fr.frame, 'xs') }}</a>{% endfor %}</span>
+        {{ _('Друзья идут: {n}', n=s.friends|length) }}
+      </div>
+      {% endif %}
+    </div>
+    <div class="slot-side">
       {% if s.past %}
-        <button disabled>{{ 'Вы были записаны' if s.mine else 'Запись закрыта' }}</button>
-      {% elif s.mine %}
-        <form method="post" action="{{ url_for('schedule.cancel', slot_id=s.id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="ghost" type="submit">Отменить запись</button></form>
-      {% elif free > 0 %}
-        <form method="post" action="{{ url_for('schedule.book', slot_id=s.id) }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="book-btn">Записаться <em>+10 XP</em></button></form>
-      {% else %}<button disabled>Занято</button>{% endif %}
-    {% endif %}
-  </div>
+        <div class="seats"><span class="muted">{{ _('Занятие прошло') }}</span></div>
+      {% else %}
+        <div class="seats {{ 'full' if s.free <= 0 }} {{ 'low' if low }}">
+          <span>{% if s.free <= 0 %}<b>{{ _('Мест нет') }}</b>{% else %}{{ _('Свободно') }}: <b>{{ s.free }}</b> / {{ s.capacity }}{% endif %}</span>
+          {{ meter(s.fill, 'thin') }}
+        </div>
+      {% endif %}
+      {% if g.user['role'] == 'client' %}
+        {% if s.past %}
+          <button class="btn ghost sm" disabled>{{ _('Вы были записаны') if s.mine else _('Запись закрыта') }}</button>
+        {% elif s.mine %}
+          <form method="post" action="{{ url_for('schedule.cancel', slot_id=s.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn ghost sm" type="submit">{{ _('Отменить запись') }}</button></form>
+        {% elif s.free > 0 %}
+          <form method="post" action="{{ url_for('schedule.book', slot_id=s.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn sm">{{ _('Записаться') }} <em>+10 XP</em></button></form>
+        {% else %}<button class="btn ghost sm" disabled>{{ _('Занято') }}</button>{% endif %}
+      {% endif %}
+    </div>
+  </article>
 {% else %}
-  <p class="sub">В этот день занятий по выбранным условиям нет.</p>
+  <div class="card">{{ empty('🗓️', _('В этот день занятий по выбранным условиям нет.'), _('Попробуй другой день или сбрось фильтры.'), url_for('home'), _('Сбросить фильтры')) }}</div>
 {% endfor %}
 </div>
 {% endblock %}

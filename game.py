@@ -7,6 +7,7 @@ from flask import Blueprint, abort, g, jsonify, request, session
 
 import plans
 from db import batch, get_db
+from i18n import _
 
 bp = Blueprint("game", __name__)
 
@@ -26,28 +27,62 @@ LEVELS = [
 LEAGUES = [(0, "bronze", "Бронза", "🥉"), (150, "silver", "Серебро", "🥈"),
            (400, "gold", "Золото", "🥇"), (700, "diamond", "Алмаз", "💎")]
 
-# код: (название, как открыть, проверка по контексту)
+def _prem(c):
+    return c["premium"]
+
+
+# Косметика. код: (название, как открыть, проверка по контексту, только для Premium)
 TITLES = {
-    "rookie": ("Новичок зала", "Есть у всех", lambda c: True),
-    "explorer": ("Исследователь", "3 разных типа занятий", lambda c: c["variety"] >= 3),
-    "early": ("Ранняя пташка", "3 занятия до 10:00", lambda c: "Ранняя пташка" in c["ach"]),
-    "owl": ("Ночная сова", "3 занятия после 18:00", lambda c: "Сова" in c["ach"]),
-    "iron": ("Железный", "Уровень 4", lambda c: c["level"] >= 4),
-    "streak": ("Огненная серия", "3 недели подряд", lambda c: c["best"] >= 3),
-    "titan": ("Титан KBTU", "Уровень 6", lambda c: c["level"] >= 6),
-    "legend": ("Легенда кампуса", "Уровень 8", lambda c: c["level"] >= 8),
-    "vip": ("Premium-атлет", "Подписка Premium", lambda c: c["premium"]),
+    "rookie": ("Новичок зала", "Есть у всех", lambda c: True, False),
+    "explorer": ("Исследователь", "3 разных типа занятий", lambda c: c["variety"] >= 3, False),
+    "early": ("Ранняя пташка", "3 занятия до 10:00", lambda c: "Ранняя пташка" in c["ach"], False),
+    "owl": ("Ночная сова", "3 занятия после 18:00", lambda c: "Сова" in c["ach"], False),
+    "iron": ("Железный", "Уровень 4", lambda c: c["level"] >= 4, False),
+    "streak": ("Огненная серия", "3 недели подряд", lambda c: c["best"] >= 3, False),
+    "titan": ("Титан KBTU", "Уровень 6", lambda c: c["level"] >= 6, False),
+    "legend": ("Легенда кампуса", "Уровень 8", lambda c: c["level"] >= 8, False),
+    "vip": ("Premium-атлет", "Подписка Premium", _prem, True),
+    "icon": ("Икона KBTU", "Подписка Premium", _prem, True),
+    "neon_legend": ("Неоновая легенда", "Подписка Premium", _prem, True),
+    "gold_std": ("Золотой стандарт", "Подписка Premium", _prem, True),
 }
 
 FRAMES = {
-    "none": ("Без рамки", "Есть у всех", lambda c: True),
-    "neon": ("Неон", "Уровень 2", lambda c: c["level"] >= 2),
-    "toxic": ("Токсик", "10 занятий", lambda c: c["count"] >= 10),
-    "fire": ("Пламя", "3 недели подряд", lambda c: c["best"] >= 3),
-    "ice": ("Лёд", "Уровень 4", lambda c: c["level"] >= 4),
-    "rainbow": ("Радуга", "Уровень 7", lambda c: c["level"] >= 7),
-    "gold": ("Золото", "Подписка Premium", lambda c: c["premium"]),
+    "none": ("Без рамки", "Есть у всех", lambda c: True, False),
+    "neon": ("Неон", "Уровень 2", lambda c: c["level"] >= 2, False),
+    "toxic": ("Токсик", "10 занятий", lambda c: c["count"] >= 10, False),
+    "fire": ("Пламя", "3 недели подряд", lambda c: c["best"] >= 3, False),
+    "ice": ("Лёд", "Уровень 4", lambda c: c["level"] >= 4, False),
+    "rainbow": ("Радуга", "Уровень 7", lambda c: c["level"] >= 7, False),
+    "gold": ("Золото", "Подписка Premium", _prem, True),
+    "aurora": ("Северное сияние", "Подписка Premium", _prem, True),
+    "galaxy": ("Галактика", "Подписка Premium", _prem, True),
+    "plasma": ("Плазма", "Подписка Premium", _prem, True),
+    "royal": ("Королевская", "Подписка Premium", _prem, True),
 }
+
+# фон карточки профиля
+BANNERS = {
+    "violet": ("Фиолетовый", "Есть у всех", lambda c: True, False),
+    "ocean": ("Океан", "Уровень 3", lambda c: c["level"] >= 3, False),
+    "ember": ("Угли", "3 недели подряд", lambda c: c["best"] >= 3, False),
+    "aurora": ("Северное сияние", "Подписка Premium", _prem, True),
+    "cosmos": ("Космос", "Подписка Premium", _prem, True),
+    "almaty": ("Горы Алматы", "Подписка Premium", _prem, True),
+    "gold": ("Золотой зал", "Подписка Premium", _prem, True),
+}
+
+# эффект имени (профиль, рейтинг, друзья, чат)
+EFFECTS = {
+    "none": ("Без эффекта", "Есть у всех", lambda c: True, False),
+    "glow": ("Свечение", "Уровень 5", lambda c: c["level"] >= 5, False),
+    "gold": ("Золотое имя", "Подписка Premium", _prem, True),
+    "rainbow": ("Радужное имя", "Подписка Premium", _prem, True),
+    "frost": ("Иней", "Подписка Premium", _prem, True),
+}
+
+LOOKS = {"title": TITLES, "frame": FRAMES, "banner": BANNERS, "effect": EFFECTS}
+DEFAULT_LOOK = {"title": None, "frame": "none", "banner": "violet", "effect": "none"}
 
 VERIFY_BONUS = 20
 PREMIUM_BONUS = 50
@@ -74,23 +109,29 @@ def unlock_ctx(stats, premium):
 
 
 def cosmetics(stats, premium):
+    """Вся косметика с отметкой «открыто»: {"title": [...], "frame": [...], "banner": [...], "effect": [...]}."""
     c = unlock_ctx(stats, premium)
-    titles = [{"code": k, "name": v[0], "how": v[1], "open": v[2](c)} for k, v in TITLES.items()]
-    frames = [{"code": k, "name": v[0], "how": v[1], "open": v[2](c)} for k, v in FRAMES.items()]
-    return titles, frames
+    return {kind: [{"code": k, "name": v[0], "how": v[1], "open": v[2](c), "premium": v[3]}
+                   for k, v in items.items()]
+            for kind, items in LOOKS.items()}
 
 
-def user_style(user, stats=None, premium=False):
-    """Какие титул и рамку показывать (выбранные, если ещё доступны)."""
-    title = user["title"] if "title" in user.keys() else None
-    frame = user["frame"] if "frame" in user.keys() else None
-    if stats is not None:
-        c = unlock_ctx(stats, premium)
-        if title not in TITLES or not TITLES[title][2](c):
-            title = None
-        if frame not in FRAMES or not FRAMES[frame][2](c):
-            frame = None
-    return {"title": TITLES[title][0] if title in TITLES else None, "frame": frame or "none"}
+def user_style(user, stats=None, premium=None):
+    """Какие титул, рамку, баннер и эффект показывать: выбранные, если они ещё доступны
+    (например, после окончания Premium премиальная косметика снимается сама).
+    Без stats проверяется только Premium (если premium известен)."""
+    keys = user.keys()
+    c = unlock_ctx(stats, bool(premium)) if stats is not None else None
+    out = {}
+    for kind, items in LOOKS.items():
+        code = user[kind] if kind in keys else None
+        if code not in items or (c is not None and not items[code][2](c)) \
+                or (c is None and premium is False and items[code][3]):
+            code = DEFAULT_LOOK[kind]
+        out[kind] = code
+    out["title_code"] = out["title"]
+    out["title"] = TITLES[out["title"]][0] if out["title"] in TITLES else None
+    return out
 
 
 def client_queries(user_id):
@@ -154,11 +195,13 @@ def give_bonus(conn, user_id, kind, amount, day=None):
         return False
 
 
-def roll_chest(rnd=random):
+def roll_chest(rnd=random, premium=False):
+    """Дроп из сундука. У Premium золотой сундук: шанс легендарного дропа 10% вместо 5%."""
+    legendary, rare = (0.10, 0.40) if premium else (0.05, 0.30)
     x = rnd.random()
-    if x < 0.05:
+    if x < legendary:
         return rnd.choice([50, 60, 75]), "legendary"
-    if x < 0.30:
+    if x < rare:
         return rnd.randint(20, 30), "rare"
     return rnd.randint(5, 15), "common"
 
@@ -168,41 +211,44 @@ def open_chest():
     if g.user is None or g.user["role"] != "client":
         abort(403)
     if not g.user["email_verified"]:
-        return jsonify(ok=False, error="Сначала подтверди почту — письмо уже ждёт тебя."), 400
+        return jsonify(ok=False, error=_("Сначала подтверди почту — письмо уже ждёт тебя.")), 400
     h = hud()
     if h["chests_left"] <= 0:
-        return jsonify(ok=False, error="Сундук уже открыт. Возвращайся завтра!"), 400
+        return jsonify(ok=False, error=_("Сундук уже открыт. Возвращайся завтра!")), 400
     conn = get_db()
     total = plans.CHESTS_PREMIUM if h["premium"] else plans.CHESTS_FREE
-    amount, rarity = roll_chest()
+    amount, rarity = roll_chest(premium=h["premium"])
     kind = f"chest{total - h['chests_left'] + 1}"
     if not give_bonus(conn, g.user["id"], kind, amount):
-        return jsonify(ok=False, error="Сундук уже открыт. Возвращайся завтра!"), 400
+        return jsonify(ok=False, error=_("Сундук уже открыт. Возвращайся завтра!")), 400
     g.pop("hud", None)
     after = hud()
     return jsonify(ok=True, xp=amount, rarity=rarity, total=after["xp"],
                    left=after["chests_left"], level=after["level"]["n"],
-                   levelup=bool(after.get("levelup")), level_name=after["level"]["name"],
-                   pct=after["level"]["pct"])
+                   levelup=bool(after.get("levelup")), level_name=_(after["level"]["name"]),
+                   pct=after["level"]["pct"], premium=h["premium"])
 
 
 @bp.route("/profile/style", methods=("POST",))
 def set_style():
     from flask import flash, redirect, url_for
+    from i18n import _
     if g.user is None or g.user["role"] != "client":
         abort(403)
     h = hud()
-    titles, frames = cosmetics(h["data"]["stats"], h["premium"])
-    title = request.form.get("title") or None
-    frame = request.form.get("frame") or None
-    ok_t = {t["code"] for t in titles if t["open"]}
-    ok_f = {f["code"] for f in frames if f["open"]}
-    if (title and title not in ok_t) or (frame and frame not in ok_f):
-        flash("Это ещё не открыто — продолжай тренироваться 💪", "error")
-    else:
-        get_db().execute("UPDATE users SET title = ?, frame = ? WHERE id = ?",
-                         (title, frame if frame != "none" else None, g.user["id"]))
-        flash("Стиль профиля обновлён ✨", "success")
+    looks = cosmetics(h["data"]["stats"], h["premium"])
+    chosen = {}
+    for kind in LOOKS:
+        code = request.form.get(kind) or None
+        if kind != "title" and code == DEFAULT_LOOK[kind]:
+            code = None
+        if code is not None and code not in {x["code"] for x in looks[kind] if x["open"]}:
+            flash(_("Это ещё не открыто — продолжай тренироваться 💪"), "error")
+            return redirect(url_for("profile.profile") + "#style")
+        chosen[kind] = code
+    get_db().execute("UPDATE users SET title = ?, frame = ?, banner = ?, effect = ? WHERE id = ?",
+                     (chosen["title"], chosen["frame"], chosen["banner"], chosen["effect"], g.user["id"]))
+    flash(_("Стиль профиля обновлён ✨"), "success")
     return redirect(url_for("profile.profile") + "#style")
 
 
@@ -211,5 +257,5 @@ def init_app(app):
 
     @app.context_processor
     def inject_hud():
-        return {"hud": hud(), "now_year": datetime.now().year,
+        return {"hud": hud(), "now_year": datetime.now().year, "badges": g.get("badges") or {},
                 "premium_from": min(p["per_month"] for p in plans.all_plans())}

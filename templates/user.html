@@ -1,0 +1,81 @@
+{% extends "app_layout.html" %}
+{% from "_macros.html" import avatar, uname, hex, meter, icon %}
+{% block title %}{{ u['name'] }} · FitnessIT{% endblock %}
+{% block content %}
+{% set role_name = {'client': _('Атлет'), 'trainer': _('Тренер'), 'admin': _('Админ')}[u['role']] %}
+<section class="pf-hero">
+  <div class="bn bn-{{ e.banner }}"></div>
+  <div class="pf-body">
+    {{ avatar(u['name'], e.frame, 'xl', e.premium, e.online) }}
+    <div class="pf-id">
+      <div class="row">
+        <span class="chip violet">{{ role_name }}</span>
+        {% if e.title %}<span class="chip">{{ e.title|tr }}</span>{% endif %}
+        {% if u['role'] == 'client' %}<span class="chip"><span class="lg lg-{{ e.league.code }}">{{ e.league.icon }} {{ e.league.name|tr }}</span></span>{% endif %}
+        {% if e.premium %}<span class="chip solid-gold">👑 Premium</span>{% endif %}
+        {% if e.online %}<span class="chip mint">● {{ _('в сети') }}</span>{% endif %}
+      </div>
+      <h1>{{ uname(u['name'], e.effect) }}</h1>
+      <p class="handle">@{{ e.handle }} · {{ _('с нами с {date}', date=since.strftime('%d.%m.%Y')) }} · {{ friends_count }} {{ pl(friends_count, 'друг') }}</p>
+      <div class="pf-actions" style="margin-top:12px">
+        {% if rel == 'friend' %}
+          <a class="btn sm" href="{{ url_for('social.messages', handle=e.handle) }}">{{ icon('message') }} {{ _('Написать') }}</a>
+          {% if can_duel %}<form method="post" action="{{ url_for('social.new_duel', uid=u['id']) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" type="submit">⚔️ {{ _('Вызвать на дуэль') }}</button></form>{% endif %}
+          <form method="post" action="{{ url_for('social.remove_friend', uid=u['id']) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn danger sm" type="submit">{{ icon('user-x') }} {{ _('Удалить из друзей') }}</button></form>
+        {% elif rel == 'incoming' %}
+          <form method="post" action="{{ url_for('social.accept_friend', uid=u['id']) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm" type="submit">{{ icon('user-check') }} {{ _('Принять заявку') }}</button></form>
+          <form method="post" action="{{ url_for('social.remove_friend', uid=u['id']) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" type="submit">{{ _('Отклонить') }}</button></form>
+        {% elif rel == 'outgoing' %}
+          <span class="chip violet">⏳ {{ _('Заявка отправлена') }}</span>
+          <form method="post" action="{{ url_for('social.remove_friend', uid=u['id']) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn ghost sm" type="submit">{{ _('Отменить заявку') }}</button></form>
+        {% else %}
+          <form method="post" action="{{ url_for('social.add_friend', uid=u['id']) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn sm" type="submit">{{ icon('user-plus') }} {{ _('Добавить в друзья') }}</button></form>
+        {% endif %}
+      </div>
+    </div>
+    {% if u['role'] == 'client' %}
+    <div class="pf-level">
+      <div class="lv-top">{{ hex(e.level.n, 'lg') }}<div><b>{{ e.level.name|tr }}</b><small>{{ e.level.tagline|tr }}</small></div></div>
+      {{ meter(e.level.pct, 'lg') }}
+      <div class="xp-row"><span class="xp">⭐ {{ e.xp }} XP</span><span>{{ _('Ур.') }} {{ e.level.n }}</span></div>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+{% if u['role'] == 'client' %}
+<div class="stat-grid" data-stagger>
+  <div class="stat"><span class="s-ico">🏋️</span><b data-count="{{ s.count }}">{{ s.count }}</b><span>{{ _('занятий посещено') }}</span></div>
+  <div class="stat"><span class="s-ico">⏱️</span><b data-count="{{ s.hours }}">{{ s.hours }}</b><span>{{ _('часов в зале') }}</span></div>
+  <div class="stat hot"><span class="s-ico">🔥</span><b data-count="{{ s.streak }}">{{ s.streak }}</b><span>{{ _('недель подряд') }}</span></div>
+  <div class="stat"><span class="s-ico">🏅</span><b>{{ s.ach_got }}/{{ s.ach|length }}</b><span>{{ _('достижений') }}</span></div>
+</div>
+
+<div class="grid-2 section">
+  <section class="card" data-reveal>
+    <div class="card-head"><h3>{{ icon('award') }} {{ _('Достижения') }}</h3><span class="count">{{ s.ach_got }} / {{ s.ach|length }}</span></div>
+    <div class="ach-grid">
+      {% for a in s.ach if a.got %}
+      <div class="ach got"><span class="a-ico">{{ a.icon }}</span><b>{{ a.title|tr }}</b></div>
+      {% else %}
+      <p class="sub">{{ _('Пока без достижений — всё впереди.') }}</p>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="card" data-reveal>
+    <div class="card-head"><h3>{{ icon('sparkles') }} {{ _('Стиль атлета') }}</h3></div>
+    {% if rel == 'friend' and s.count %}
+    <ul class="facts">
+      {% if s.fav_class %}<li><i>{{ s.fav_class.name|cicon }}</i><div><small>{{ _('Любимое занятие') }}</small><b>{{ s.fav_class.name|tr }}</b> <em>×{{ s.fav_class.n }}</em></div></li>{% endif %}
+      {% if s.daypart %}<li><i>{{ s.daypart.icon }}</i><div><small>{{ _('Тип атлета') }}</small><b>{{ s.daypart.name|tr }}</b></div></li>{% endif %}
+      {% for r in s.recent %}<li><i>{{ r['class_name']|cicon }}</i><div><small>{{ r['starts_at'] }}</small><b>{{ r['class_name']|tr }}</b></div></li>{% endfor %}
+    </ul>
+    {% elif rel != 'friend' %}
+    <p class="sub">🔒 {{ _('Подробности тренировок видят только друзья.') }}</p>
+    {% else %}
+    <p class="sub">{{ _('Пока нет тренировок.') }}</p>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}
