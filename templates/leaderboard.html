@@ -21,7 +21,7 @@
   {% for e in [podium[1], podium[0], podium[2]] %}
   {% set place = 2 if loop.index == 1 else 1 if loop.index == 2 else 3 %}
   <a class="pod p{{ place }} {{ 'me' if e.id == me }}" href="{{ url_for('social.user_profile', handle=e.handle) }}">
-    {{ avatar(e.name, e.frame, 'xl' if place == 1 else 'lg', e.premium) }}
+    {{ avatar(e.name, e.frame, 'xl' if place == 1 else 'lg', e.premium, src=ava(e)) }}
     <b>{{ uname(e.name, e.effect) }}</b>
     <small>{{ (e.title|tr) if e.title else (e.level.name|tr) }}</small>
     <span class="pod-xp">{{ e.xp }} XP</span>
@@ -46,7 +46,7 @@
     {% for e in b.top %}
     <li><a class="lb-row {{ 'me' if e.id == me }} {{ 'prem' if e.premium }}" href="{{ url_for('social.user_profile', handle=e.handle) }}">
       <span class="pos {{ 'medal' if e.rank <= 3 and not e.tie }}">{{ e.rank if e.tie or e.rank > 3 else {1: '🥇', 2: '🥈', 3: '🥉'}[e.rank] }}</span>
-      {{ avatar(e.name, e.frame, 'md', e.premium, e.online) }}
+      {{ avatar(e.name, e.frame, 'md', e.premium, e.online, ava(e)) }}
       <span class="nm"><b>{{ uname(e.name, e.effect) }}</b><small><span class="lg lg-{{ e.league.code }}">{{ e.league.icon }} {{ e.league.name|tr }}</span> · {{ _('Ур.') }} {{ e.level.n }}{% if e.title %} · {{ e.title|tr }}{% endif %}{% if e.streak %} · 🔥 {{ e.streak }}{% endif %}</small></span>
       <span class="sc">{{ e[b.score] }} <small>{{ 'XP' if b.score == 'xp' else pl(e[b.score], 'занятие') }}</small></span>
     </a></li>

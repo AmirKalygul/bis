@@ -24,7 +24,7 @@ import turso  # noqa: E402
 from db import SCHEMA  # noqa: E402
 
 TABLES = ["users", "class_types", "halls", "slots", "bookings", "subscriptions", "bonus_xp",
-          "friendships", "messages", "duels"]
+          "friendships", "messages", "duels", "avatars"]
 LOCAL = BASE / "instance" / "fitnessit.db"
 CHUNK = 150
 URL, TOKEN = os.environ.get("TURSO_DATABASE_URL", ""), os.environ.get("TURSO_AUTH_TOKEN", "")
@@ -137,7 +137,8 @@ def delete_user(email, yes=False):
                   for t in ("bookings", "subscriptions", "bonus_xp")]
         stmts += [("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?", (uid, uid)),
                   ("DELETE FROM messages WHERE sender_id = ? OR recipient_id = ?", (uid, uid)),
-                  ("DELETE FROM duels WHERE challenger_id = ? OR opponent_id = ?", (uid, uid))]
+                  ("DELETE FROM duels WHERE challenger_id = ? OR opponent_id = ?", (uid, uid)),
+                  ("DELETE FROM avatars WHERE user_id = ?", (uid,))]
     stmts.append(("DELETE FROM signup_codes WHERE email = ?", (email,)))
     if user is not None:
         stmts.append(("DELETE FROM users WHERE id = ?", (user["id"],)))

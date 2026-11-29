@@ -38,12 +38,12 @@
         {% set lead_me = d.mine > d.theirs %}{% set lead_them = d.theirs > d.mine %}
         <article class="duel {{ d.result or '' }}" data-reveal>
           <div class="side {{ 'lead' if lead_me }}">
-            {{ avatar(g.user['name'], hud.frame if hud else 'none', 'lg', hud and hud.premium) }}
+            {{ avatar(g.user['name'], hud.frame if hud else 'none', 'lg', hud and hud.premium, src=ava(g.user)) }}
             <b>{{ _('Ты') }}</b><span class="score">{{ d.mine }}</span>
           </div>
           <span class="vs">VS</span>
           <a class="side {{ 'lead' if lead_them }}" href="{{ url_for('social.user_profile', handle=d.other.handle) }}" style="color:inherit">
-            {{ avatar(d.other.name, d.other.frame, 'lg', d.other.premium, d.other.online) }}
+            {{ avatar(d.other.name, d.other.frame, 'lg', d.other.premium, d.other.online, ava(d.other)) }}
             <b>{{ uname(d.other.name, d.other.effect) }}</b><span class="score">{{ d.theirs }}</span>
           </a>
           <div class="d-foot">
@@ -75,7 +75,7 @@
         {% for f in friends %}
         <article class="friend {{ 'prem' if f.premium }}">
           <a class="f-top" href="{{ url_for('social.user_profile', handle=f.handle) }}">
-            {{ avatar(f.name, f.frame, 'md', f.premium, f.online) }}
+            {{ avatar(f.name, f.frame, 'md', f.premium, f.online, ava(f)) }}
             <span><b>{{ uname(f.name, f.effect) }}</b><small>@{{ f.handle }}{% if f.online %} · <span class="mint-text">{{ _('в сети') }}</span>{% endif %}</small></span>
           </a>
           <div class="f-stats">
@@ -113,7 +113,7 @@
       <ul class="feed">
         {% for it in feed %}
         <li>
-          <a href="{{ url_for('social.user_profile', handle=it.who.handle) }}">{{ avatar(it.who.name, it.who.frame, 'sm', it.who.premium) }}</a>
+          <a href="{{ url_for('social.user_profile', handle=it.who.handle) }}">{{ avatar(it.who.name, it.who.frame, 'sm', it.who.premium, src=ava(it.who)) }}</a>
           <span class="f-txt"><b>{{ it.who.name }}</b> {{ _('сходил(а) на') }} {{ it.class_name|cicon }} <b>{{ it.class_name|tr }}</b></span>
           <span class="f-when">{{ it.starts_at[8:10] }}.{{ it.starts_at[5:7] }}</span>
         </li>

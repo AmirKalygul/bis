@@ -6,7 +6,10 @@
 <section class="pf-hero">
   <div class="bn bn-{{ hud.banner if hud else 'violet' }}"></div>
   <div class="pf-body">
-    {{ avatar(g.user['name'], hud.frame if hud else 'none', 'xl', hud and hud.premium) }}
+    <div class="ava-edit">
+      {{ avatar(g.user['name'], hud.frame if hud else 'none', 'xl', hud and hud.premium, src=ava(g.user)) }}
+      <button type="button" class="ava-cam" data-ava-pick title="{{ _('Сменить фото') }}" aria-label="{{ _('Сменить фото') }}">📷</button>
+    </div>
     <div class="pf-id">
       <div class="row">
         <span class="chip violet">{{ role_name }}</span>
@@ -150,10 +153,26 @@
   <form method="post" action="{{ url_for('game.set_style') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="seg looks-tabs" data-tabs="looks" role="tablist">
+      <button type="button" data-tab="photo" role="tab">📷 {{ _('Фото') }}</button>
       <button type="button" class="on" data-tab="frame" role="tab">{{ _('Рамки') }}</button>
       <button type="button" data-tab="banner" role="tab">{{ _('Баннеры') }}</button>
       <button type="button" data-tab="effect" role="tab">{{ _('Эффект имени') }}</button>
       <button type="button" data-tab="title" role="tab">{{ _('Титулы') }}</button>
+    </div>
+    <div class="looks-panel" data-group="looks" data-panel="photo">
+      <h4 style="margin:4px 0 12px">{{ _('Фото профиля') }}</h4>
+      <div class="ava-panel">
+        {{ avatar(g.user['name'], hud.frame if hud else 'none', 'xl', hud and hud.premium, src=ava(g.user)) }}
+        <div class="stack" style="gap:10px">
+          <p class="sub">{{ _('JPG, PNG или WebP — обрежем до квадрата и сожмём прямо в браузере.') }}
+            {% if hud and hud.premium %}<span class="gold-text">{{ _('Тебе доступны анимированные GIF 🎞️') }}</span>
+            {% else %}{{ _('Анимированные GIF — в Premium 👑') }}{% endif %}</p>
+          <div class="row">
+            <button type="button" class="btn sm" data-ava-pick>📷 {{ _('Загрузить фото') }}</button>
+            {% if g.user['avatar_v'] %}<button type="submit" class="btn danger sm" form="ava-del">{{ _('Удалить фото') }}</button>{% endif %}
+          </div>
+        </div>
+      </div>
     </div>
     {% for kind in ('frame', 'banner', 'effect', 'title') %}
     <div class="looks-panel" data-group="looks" data-panel="{{ kind }}">
@@ -166,7 +185,7 @@
         <label class="pick {{ 'locked' if not it.open }}">
           <input type="radio" name="{{ kind }}" value="{{ it.code }}" {{ 'checked' if it.code == cur[kind] }} {{ 'disabled' if not it.open }}>
           {% if it.premium %}<span class="prem-tag" title="Premium">👑</span>{% endif %}
-          {% if kind == 'frame' %}{{ avatar(g.user['name'], it.code, 'md') }}
+          {% if kind == 'frame' %}{{ avatar(g.user['name'], it.code, 'md', src=ava(g.user)) }}
           {% elif kind == 'banner' %}<span class="swatch bn bn-{{ it.code }}"></span>
           {% elif kind == 'effect' %}<span class="fx-prev uname fx-{{ it.code }}">{{ g.user['name'].split()[0] }}</span>
           {% else %}<span class="title-prev">{{ it.name|tr }}</span>{% endif %}
@@ -195,7 +214,17 @@
 </section>
 {% endif %}
 
-{% elif t %}
+{% endif %}
+{% if s or t or a %}
+<form class="ava-form" method="post" action="{{ url_for('profile.upload_avatar') }}" enctype="multipart/form-data" data-ava-form
+      data-premium="{{ '1' if hud and hud.premium else '0' }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="file" name="avatar" accept="image/jpeg,image/png,image/webp,image/gif" data-ava-input>
+  <noscript><button type="submit" class="btn sm">{{ _('Загрузить фото') }}</button></noscript>
+</form>
+<form id="ava-del" method="post" action="{{ url_for('profile.delete_avatar') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>
+{% endif %}
+{% if s %}{% elif t %}
 <div class="stat-grid" data-stagger>
   <div class="stat"><span class="s-ico">🗓️</span><b data-count="{{ t.slots }}">{{ t.slots }}</b><span>{{ _('занятий в расписании') }}</span></div>
   <div class="stat"><span class="s-ico">🙋</span><b data-count="{{ t.people }}">{{ t.people }}</b><span>{{ _('человек уже занималось') }}</span></div>

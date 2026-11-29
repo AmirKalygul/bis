@@ -38,9 +38,11 @@ TS = "%Y-%m-%d %H:%M:%S"
 # ---------- пользователь в запросе ----------
 USER_COLS = ("id, name, email, role, email_verified, title, frame, banner, effect, "
              "COALESCE(handle, 'id' || id) AS handle, lang, "
-             "created_at, last_seen")
+             "created_at, last_seen, avatar_v")
 # частые фоновые запросы (чат, счётчики): им не нужна статистика игрока — меньше работы базе
 LIGHT_ENDPOINTS = {"social.api_pulse", "social.api_chat", "social.api_send"}
+# картинки (фото профиля): на странице их десятки — нужен только сам пользователь, без счётчиков и записи
+MINIMAL_ENDPOINTS = {"profile.avatar_img"}
 SEEN_EVERY = timedelta(minutes=2)  # как часто обновлять «был в сети»
 
 
@@ -51,29 +53,35 @@ def load_user():
     g.badges = {}
     if request.endpoint == "static":
         return  # CSS/JS/картинкам пользователь не нужен — не ходим в базу
-    if user_id is not None:
-        import game
-        now = _now()
-        monday = (now.date() - timedelta(days=now.weekday())).isoformat()
-        light = request.endpoint in LIGHT_ENDPOINTS
-        # пользователь, счётчики для шапки, отметка «в сети» и статистика — одним обращением к базе
-        res = batch(get_db(), [
-            (f"SELECT {USER_COLS} FROM users WHERE id = ?", (user_id,)),
-            ("SELECT (SELECT COUNT(*) FROM messages WHERE recipient_id = ? AND read_at IS NULL), "
-             "(SELECT COUNT(*) FROM friendships WHERE addressee_id = ? AND status = 'pending'), "
-             "(SELECT COUNT(*) FROM duels WHERE opponent_id = ? AND status = 'pending' AND week = ?)",
-             (user_id, user_id, user_id, monday)),
-            ("UPDATE users SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)",
-             (now.strftime(TS), user_id, (now - SEEN_EVERY).strftime(TS))),
-            *([] if light else game.client_queries(user_id)),
-        ])
-        g.user = res[0].fetchone()
-        if g.user is None:
-            return
-        msgs, reqs, duels = res[1].fetchone()
-        g.badges = {"messages": msgs, "requests": reqs, "duels": duels, "social": reqs + duels}
-        if g.user["role"] == "client" and not light:
-            g.prefetch = (g.user["id"], [c.fetchall() for c in res[3:]])
+    if user_id is None:
+        return
+    if request.endpoint in MINIMAL_ENDPOINTS:
+        g.user = get_db().execute(f"SELECT {USER_COLS} FROM users WHERE id = ?", (user_id,)).fetchone()
+        return
+    import game
+    now = _now()
+    monday = (now.date() - timedelta(days=now.weekday())).isoformat()
+    light = request.endpoint in LIGHT_ENDPOINTS
+    # пользователь, счётчики для шапки и статистика — одним обращением к базе (только чтение)
+    res = batch(get_db(), [
+        (f"SELECT {USER_COLS} FROM users WHERE id = ?", (user_id,)),
+        ("SELECT (SELECT COUNT(*) FROM messages WHERE recipient_id = ? AND read_at IS NULL), "
+         "(SELECT COUNT(*) FROM friendships WHERE addressee_id = ? AND status = 'pending'), "
+         "(SELECT COUNT(*) FROM duels WHERE opponent_id = ? AND status = 'pending' AND week = ?)",
+         (user_id, user_id, user_id, monday)),
+        *([] if light else game.client_queries(user_id)),
+    ])
+    g.user = res[0].fetchone()
+    if g.user is None:
+        return
+    msgs, reqs, duels = res[1].fetchone()
+    g.badges = {"messages": msgs, "requests": reqs, "duels": duels, "social": reqs + duels}
+    if g.user["role"] == "client" and not light:
+        g.prefetch = (g.user["id"], [c.fetchall() for c in res[2:]])
+    # «был в сети» пишем не чаще раза в 2 минуты, а не на каждом запросе
+    stale = (now - SEEN_EVERY).strftime(TS)
+    if not g.user["last_seen"] or g.user["last_seen"] < stale:
+        get_db().execute("UPDATE users SET last_seen = ? WHERE id = ?", (now.strftime(TS), user_id))
 
 
 def start_session(user_id):

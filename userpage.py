@@ -2,13 +2,18 @@
 from collections import Counter
 from datetime import date, datetime, timedelta
 
-from flask import Blueprint, g, render_template, request
+import secrets
+
+from flask import (Blueprint, Response, abort, flash, g, jsonify, redirect, render_template,
+                   request, url_for)
 
 import booking
 import game
 import plans
 from auth import login_required
 from db import batch, get_db
+from extensions import limiter
+from i18n import _
 
 bp = Blueprint("profile", __name__)
 
@@ -235,7 +240,7 @@ def admin_stats(conn):
 
 # у старых записей без ника вместо него id<номер> — ссылки на профиль всё равно работают
 USER_CARD_COLS = ("id, name, COALESCE(handle, 'id' || id) AS handle, role, title, frame, banner, effect, "
-                  "last_seen")
+                  "last_seen, avatar_v")
 
 
 def build_entries(users, bookings, subs, bonus, now=None):
@@ -256,7 +261,7 @@ def build_entries(users, bookings, subs, bonus, now=None):
         premium = any(s <= now_s < e for s, e in p)
         st = stats_from_rows(rows, now, p, bonus.get(uid, 0))
         u = users[uid]
-        out[uid] = {"id": uid, "name": u["name"], "handle": u["handle"], "xp": st["xp"],
+        out[uid] = {"id": uid, "name": u["name"], "handle": u["handle"], "avatar_v": u["avatar_v"], "xp": st["xp"],
                     "count": st["count"], "level": st["level"], "week": st["week_n"],
                     "week_done": st["week_done"], "streak": st["streak"], "league": st["league"],
                     "premium": premium, "online": is_online(u["last_seen"], now), "stats": st,
@@ -349,3 +354,90 @@ def profile():
     else:
         ctx["a"] = admin_stats(conn)
     return render_template("profile.html", **ctx)
+
+
+# ---------- фото профиля ----------
+AVATAR_MAX = 300 * 1024      # обычное фото (браузер сам сжимает до ~30 КБ, это запас для загрузки без JS)
+AVATAR_GIF_MAX = 400 * 1024  # анимированный GIF — только Premium
+
+
+def image_type(data):
+    """Тип картинки по первым байтам (а не по расширению или заголовку от браузера)."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    return None
+
+
+def avatar_url(obj):
+    """Ссылка на фото пользователя или None (тогда рисуются инициалы). obj — строка users / карточка игрока."""
+    try:
+        v, uid = obj["avatar_v"], obj["id"]
+    except (KeyError, IndexError, TypeError):
+        return None
+    return url_for("profile.avatar_img", uid=uid, v=v) if v else None
+
+
+def _avatar_reply(ok, message, status=200):
+    if request.accept_mimetypes.best == "application/json" or request.headers.get("X-Requested-With"):
+        return jsonify(ok=ok, message=message), status
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("profile.profile") + "#style")
+
+
+@bp.route("/avatar/<int:uid>")
+@login_required
+def avatar_img(uid):
+    row = get_db().execute("SELECT mime, data FROM avatars WHERE user_id = ?", (uid,)).fetchone()
+    if row is None:
+        abort(404)
+    resp = Response(bytes(row["data"]), mimetype=row["mime"])
+    # ссылка содержит версию (?v=...), поэтому картинку можно кэшировать надолго
+    resp.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Content-Security-Policy"] = "default-src 'none'"
+    return resp
+
+
+@bp.route("/profile/avatar", methods=("POST",))
+@login_required
+@limiter.limit("20 per hour")
+def upload_avatar():
+    if not g.user["email_verified"]:
+        abort(403)
+    f = request.files.get("avatar")
+    data = f.read(AVATAR_GIF_MAX + 1) if f else b""
+    mime = image_type(data)
+    if not data or mime is None:
+        return _avatar_reply(False, _("Это не картинка. Подойдёт JPG, PNG, WebP или GIF."), 400)
+    if mime == "image/gif":
+        h = game.hud()
+        if not (h and h["premium"]):
+            return _avatar_reply(False, _("Анимированные аватарки — в Premium 👑"), 400)
+        limit = AVATAR_GIF_MAX
+    else:
+        limit = AVATAR_MAX
+    if len(data) > limit:
+        return _avatar_reply(False, _("Файл слишком большой: до {n} КБ.", n=limit // 1024), 400)
+    version = secrets.token_hex(4)
+    batch(get_db(), [
+        ("INSERT OR REPLACE INTO avatars (user_id, mime, data, updated_at) VALUES (?, ?, ?, ?)",
+         (g.user["id"], mime, data, datetime.now().strftime("%Y-%m-%d %H:%M:%S"))),
+        ("UPDATE users SET avatar_v = ? WHERE id = ?", (version, g.user["id"])),
+    ])
+    return _avatar_reply(True, _("Фото профиля обновлено ✨"))
+
+
+@bp.route("/profile/avatar/delete", methods=("POST",))
+@login_required
+def delete_avatar():
+    batch(get_db(), [
+        ("DELETE FROM avatars WHERE user_id = ?", (g.user["id"],)),
+        ("UPDATE users SET avatar_v = NULL WHERE id = ?", (g.user["id"],)),
+    ])
+    return _avatar_reply(True, _("Фото удалено — снова показываем инициалы."))

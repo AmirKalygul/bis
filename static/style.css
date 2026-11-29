@@ -224,7 +224,8 @@ code, .mono { font-family: var(--mono); font-size: .9em; }
 .chest-btn { position: relative; }
 .chest-btn.ready { border-color: rgba(251, 191, 36, .45); background: var(--tint-gold); }
 .chest-btn.ready .emo { animation: wiggle 2.4s ease-in-out infinite; }
-.chest-btn.empty { opacity: .6; }
+/* не .empty: так называется компонент «пустое состояние» с большими отступами */
+.chest-btn.spent { opacity: .6; }
 .chest-btn .badge { position: absolute; top: -6px; right: -6px; }
 .hud-lvl { padding: 0 12px 0 6px; gap: 10px; }
 .hud-lvl .xp-info { display: grid; gap: 5px; min-width: 92px; }
@@ -410,6 +411,7 @@ button { font: inherit; color: inherit; }
   background: linear-gradient(140deg, hsl(var(--ah) 72% 60%), hsl(calc(var(--ah) + 45) 70% 42%));
   box-shadow: inset 0 1px 0 rgba(255,255,255,.3);
 }
+.avatar > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
 .avatar.xs { --s: 26px; }
 .avatar.sm { --s: 32px; }
 .avatar.md { --s: 48px; }
@@ -699,6 +701,17 @@ textarea { resize: vertical; min-height: 44px; }
 .pf-hero .bn::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 40%, rgba(7, 6, 13, .55)); }
 .pf-body { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(250px, 340px); gap: 22px; align-items: end; padding: 0 26px 24px; margin-top: -58px; }
 .pf-body .avatar { box-shadow: 0 0 0 5px var(--surface-solid), var(--shadow); }
+.ava-edit { position: relative; width: max-content; }
+.ava-cam {
+  position: absolute; right: -2px; bottom: 2px; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 17px; cursor: pointer; border: 3px solid var(--surface-solid); background: var(--grad); box-shadow: var(--glow);
+  transition: transform .25s var(--spring);
+}
+.ava-cam:hover { transform: scale(1.12) rotate(-8deg); }
+.ava-cam.loading { animation: pulse-glow 1s ease-in-out infinite; pointer-events: none; }
+.ava-panel { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.js .ava-form { display: none; }
+.ava-form { margin-top: 14px; }
 .pf-id { padding: 70px 0 4px; min-width: 0; }
 .pf-id .row { margin-bottom: 8px; }
 .pf-id h1 { font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.2rem); word-break: break-word; }

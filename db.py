@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS users (
     handle         TEXT,
     banner         TEXT,
     effect         TEXT,
-    last_seen      TEXT
+    last_seen      TEXT,
+    avatar_v       TEXT
 );
 
 CREATE TABLE IF NOT EXISTS class_types (
@@ -136,6 +137,14 @@ CREATE TABLE IF NOT EXISTS duels (
     UNIQUE (challenger_id, opponent_id, week)
 );
 CREATE INDEX IF NOT EXISTS idx_duels_opp ON duels(opponent_id, week);
+
+-- фото профиля: отдельной таблицей, чтобы частые запросы к users оставались лёгкими
+CREATE TABLE IF NOT EXISTS avatars (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    mime       TEXT    NOT NULL,
+    data       BLOB    NOT NULL,
+    updated_at TEXT    NOT NULL
+);
 """
 
 # новые колонки users (добавляются в старые базы через migrate)
@@ -148,6 +157,7 @@ USER_COLUMNS = {
     "banner": "TEXT",      # фон карточки профиля
     "effect": "TEXT",      # эффект имени
     "last_seen": "TEXT",   # для статуса «в сети»
+    "avatar_v": "TEXT",    # версия фото профиля (меняется при загрузке; NULL — фото нет)
 }
 
 HANDLE_RE = r"^[a-z0-9_.]{3,24}$"
@@ -164,9 +174,11 @@ def connect():
         import turso
         return turso.Connection(cfg["TURSO_DATABASE_URL"], cfg.get("TURSO_AUTH_TOKEN") or "")
     # isolation_level=None: транзакциями управляем явно (см. booking.py)
-    conn = sqlite3.connect(cfg["DATABASE"], isolation_level=None)
+    conn = sqlite3.connect(cfg["DATABASE"], isolation_level=None, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # WAL: чтение не ждёт записи (локальный сервер отдаёт страницу и десяток аватарок параллельно)
+    conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
 

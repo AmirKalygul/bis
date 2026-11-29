@@ -317,3 +317,10 @@ def test_admin_cancel_unknown_slot(client):
 @pytest.mark.parametrize("url", ["/friends", "/messages", "/stats", "/leaderboard?tab=week", "/my", "/premium"])
 def test_new_pages_render(as_client, url):
     assert as_client.get(url).status_code == 200
+
+
+def test_spent_chest_button_keeps_hud_size(as_client):
+    """Регрессия: класс «empty» у кнопки сундука совпадал с компонентом пустого состояния и раздувал её."""
+    assert as_client.post("/chest").status_code == 200
+    html = as_client.get("/").get_data(as_text=True)
+    assert "chest-btn spent" in html and "chest-btn empty" not in html

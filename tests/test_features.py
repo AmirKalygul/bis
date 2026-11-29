@@ -1,4 +1,5 @@
 """Подписка Premium, лимит Free, подтверждение почты, сундук, стиль профиля, клиент Turso."""
+import base64
 import re
 from datetime import datetime, timedelta
 
@@ -247,7 +248,9 @@ class FakeTurso:
                 closed = True
                 continue
             st = req["stmt"]
-            dec = lambda v: None if v["type"] == "null" else int(v["value"]) if v["type"] == "integer" else v.get("value")
+            dec = lambda v: None if v["type"] == "null" else int(v["value"]) if v["type"] == "integer" \
+                else base64.b64decode(v["base64"] + "=" * (-len(v["base64"]) % 4)) if v["type"] == "blob" \
+                else v.get("value")
             args = {a["name"][1:]: dec(a["value"]) for a in st["named_args"]} if "named_args" in st else \
                 [dec(a) for a in st.get("args", [])]
             if isinstance(args, dict):
@@ -262,6 +265,7 @@ class FakeTurso:
                 rows = cur.fetchall()
                 enc = lambda v: {"type": "null"} if v is None else {"type": "integer", "value": str(v)} \
                     if isinstance(v, int) else {"type": "float", "value": v} if isinstance(v, float) \
+                    else {"type": "blob", "base64": base64.b64encode(v).decode().rstrip("=")} if isinstance(v, bytes) \
                     else {"type": "text", "value": v}
                 results.append({"type": "ok", "response": {"type": "execute", "result": {
                     "cols": [{"name": d[0]} for d in (cur.description or [])],

@@ -72,7 +72,7 @@
       {% if s.description %}<p class="slot-desc">{{ s.description|tr }}</p>{% endif %}
       {% if s.friends %}
       <div class="going">
-        <span class="stack-av">{% for fr in s.friends[:4] %}<a href="{{ url_for('social.user_profile', handle=fr.handle) }}" title="{{ fr.name }}">{{ avatar(fr.name, fr.frame, 'xs') }}</a>{% endfor %}</span>
+        <span class="stack-av">{% for fr in s.friends[:4] %}<a href="{{ url_for('social.user_profile', handle=fr.handle) }}" title="{{ fr.name }}">{{ avatar(fr.name, fr.frame, 'xs', src=ava(fr)) }}</a>{% endfor %}</span>
         {{ _('Друзья идут: {n}', n=s.friends|length) }}
       </div>
       {% endif %}

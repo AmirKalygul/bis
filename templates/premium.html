@@ -45,7 +45,7 @@
 <section class="card section" data-reveal>
   <div class="card-head"><h3>{{ icon('sparkles') }} {{ _('Эксклюзивная косметика Premium') }}</h3><span class="chip gold">👑</span></div>
   <div class="showcase">
-    {% for f in looks.frame if f.premium %}<div class="sc-item">{{ avatar(g.user['name'], f.code, 'lg') }}<span>{{ f.name|tr }}</span></div>{% endfor %}
+    {% for f in looks.frame if f.premium %}<div class="sc-item">{{ avatar(g.user['name'], f.code, 'lg', src=ava(g.user)) }}<span>{{ f.name|tr }}</span></div>{% endfor %}
     {% for b in looks.banner if b.premium %}<div class="sc-item"><span class="swatch bn bn-{{ b.code }}"></span><span>{{ b.name|tr }}</span></div>{% endfor %}
     {% for e in looks.effect if e.premium %}<div class="sc-item"><span class="fx-prev uname fx-{{ e.code }}" style="font: 700 1.15rem var(--display); padding: 16px 0">{{ g.user['name'].split()[0] }}</span><span>{{ e.name|tr }}</span></div>{% endfor %}
   </div>
@@ -65,6 +65,7 @@
       <tr><td>{{ _('Расширенная статистика') }}</td><td class="no">—</td><td class="yes">✓</td></tr>
       <tr><td>{{ _('Анимированные рамки, баннеры, эффекты имени') }}</td><td class="no">—</td><td class="yes">✓</td></tr>
       <tr><td>{{ _('Золотые сообщения в чате') }}</td><td class="no">—</td><td class="yes">✓</td></tr>
+      <tr><td>{{ _('Фото профиля') }}</td><td class="yes">✓</td><td class="p">✓ + GIF 🎞️</td></tr>
       <tr><td>{{ _('Квесты, достижения, рейтинг, друзья, дуэли') }}</td><td class="yes">✓</td><td class="yes">✓</td></tr>
     </tbody>
   </table></div>

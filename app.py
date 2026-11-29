@@ -57,7 +57,7 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE") == "1",  # включить за HTTPS
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),  # «запомнить меня» на телефоне
-        MAX_CONTENT_LENGTH=64 * 1024,
+        MAX_CONTENT_LENGTH=512 * 1024,  # с запасом под фото профиля (GIF у Premium до 400 КБ)
         # облачная база Turso; пусто — локальный файл SQLite
         TURSO_DATABASE_URL=os.environ.get("TURSO_DATABASE_URL", ""),
         TURSO_AUTH_TOKEN=os.environ.get("TURSO_AUTH_TOKEN", ""),
@@ -99,6 +99,7 @@ def create_app(test_config=None):
         return name
 
     app.jinja_env.filters["pname"] = person_name
+    app.jinja_env.globals["ava"] = userpage.avatar_url
     app.jinja_env.filters["hue"] = lambda s: sum(ord(c) * (i + 7) for i, c in enumerate(s or "")) % 360
     app.jinja_env.filters["initials"] = lambda s: "".join(w[0] for w in (s or "?").split()[:2]).upper()
 

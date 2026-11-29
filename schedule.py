@@ -73,7 +73,7 @@ def render_schedule():
         params["hall"] = hall_id
 
     sql = SLOT_SQL + " WHERE " + " AND ".join(where) + " ORDER BY s.starts_at"
-    friends_sql = (f"SELECT b.slot_id, u.name, COALESCE(u.handle, 'id' || u.id) AS handle, u.frame "
+    friends_sql = (f"SELECT b.slot_id, u.id, u.name, COALESCE(u.handle, 'id' || u.id) AS handle, u.frame, u.avatar_v "
                    f"FROM bookings b "
                    f"JOIN users u ON u.id = b.user_id JOIN slots s ON s.id = b.slot_id "
                    f"WHERE b.status = 'booked' AND substr(s.starts_at, 1, 10) = {day_expr} "

@@ -3,9 +3,9 @@
 <svg class="ic {{ cls }}" aria-hidden="true"><use href="#i-{{ name }}"/></svg>
 {%- endmacro %}
 
-{# Аватар: инициалы на градиенте (цвет — от имени), рамка, корона Premium, точка «в сети» #}
-{% macro avatar(name, frame='none', size='', premium=False, online=False) -%}
-<i class="avatar fr-{{ frame or 'none' }} {{ size }}" style="--ah: {{ name|hue }}" aria-hidden="true">{{ name|initials }}{% if frame and frame != 'none' %}<span class="ring"></span>{% endif %}{% if premium %}<em class="crown">👑</em>{% endif %}{% if online %}<span class="dot"></span>{% endif %}</i>
+{# Аватар: фото (src) или инициалы на градиенте (цвет — от имени), рамка, корона Premium, точка «в сети» #}
+{% macro avatar(name, frame='none', size='', premium=False, online=False, src=None) -%}
+<i class="avatar fr-{{ frame or 'none' }} {{ size }}" style="--ah: {{ name|hue }}" aria-hidden="true">{% if src %}<img src="{{ src }}" alt="" loading="lazy" decoding="async">{% else %}{{ name|initials }}{% endif %}{% if frame and frame != 'none' %}<span class="ring"></span>{% endif %}{% if premium %}<em class="crown">👑</em>{% endif %}{% if online %}<span class="dot"></span>{% endif %}</i>
 {%- endmacro %}
 
 {# Имя с эффектом (свечение, золото, радуга, иней) #}
@@ -55,7 +55,7 @@
 {# Строка человека в списках (поиск, заявки, подсказки) #}
 {% macro person(p, rel='none') -%}
 <div class="person">
-  <a href="{{ url_for('social.user_profile', handle=p.handle) }}">{{ avatar(p.name, p.frame, 'md', p.premium, p.online) }}</a>
+  <a href="{{ url_for('social.user_profile', handle=p.handle) }}">{{ avatar(p.name, p.frame, 'md', p.premium, p.online, ava(p)) }}</a>
   <a class="p-id" href="{{ url_for('social.user_profile', handle=p.handle) }}">
     <b>{{ uname(p.name, p.effect) }}</b>
     <small><span>@{{ p.handle }}</span>{% if p.level %}<span>{{ _('Ур.') }} {{ p.level.n }}</span><span class="lg lg-{{ p.league.code }}">{{ p.league.icon }} {{ p.league.name|tr }}</span>{% endif %}{% if p.role and p.role != 'client' %}<span>{{ {'trainer': _('Тренер'), 'admin': _('Админ')}[p.role] }}</span>{% endif %}{% if p.online %}<span class="mint-text">● {{ _('в сети') }}</span>{% endif %}</small>

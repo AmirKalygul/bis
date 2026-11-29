@@ -227,7 +227,7 @@
       if (!modal) return;
       var art = $("[data-chest-art]", modal), kicker = $("[data-chest-kicker]", modal),
         title = $("[data-chest-title]", modal), text = $("[data-chest-text]", modal), gold = modal.dataset.gold === "1";
-      if (btn.classList.contains("empty") || btn.disabled) {
+      if (btn.classList.contains("spent") || btn.disabled) {
         art.className = "chest-art";
         title.textContent = t("Сундук пуст");
         text.textContent = t("Сегодня ты уже всё забрал. Новый сундук — завтра.");
@@ -270,9 +270,12 @@
           $$(".chest-btn").forEach(function (b) {
             var em = $(".badge", b);
             if (d.left) { if (em) em.textContent = d.left; }
-            else { b.classList.remove("ready"); b.classList.add("empty"); if (em) em.remove(); }
+            else { b.classList.remove("ready"); b.classList.add("spent"); if (em) em.remove(); }
           });
-          if (!d.left) $$(".chest-panel [data-chest]").forEach(function (b) { b.disabled = true; b.textContent = t("Завтра 🌙"); });
+          if (!d.left) {
+            $$(".chest-panel [data-chest]").forEach(function (b) { b.disabled = true; b.textContent = t("Завтра 🌙"); b.classList.remove("gold"); b.classList.add("ghost"); });
+            $$(".chest-big").forEach(function (el) { el.classList.remove("ready"); });
+          }
         }, reduced ? 0 : 1000);
       }).catch(function () {
         busy = false;
@@ -411,6 +414,55 @@
     var first = btns.filter(function (b) { return b.classList.contains("on"); })[0] || btns[0];
     if (first) first.click();
   });
+
+  /* ---------- фото профиля: обрезка до квадрата и сжатие прямо в браузере ---------- */
+  var avaForm = $("[data-ava-form]");
+  if (avaForm) {
+    var avaInput = $("[data-ava-input]", avaForm), avaPremium = avaForm.dataset.premium === "1";
+    var avaBusy = function (on) { $$(".ava-cam, [data-ava-pick]").forEach(function (b) { b.classList.toggle("loading", on); }); };
+    var avaUpload = function (blob, name) {
+      var fd = new FormData();
+      fd.append("avatar", blob, name);
+      avaBusy(true);
+      fetch(avaForm.action, {
+        method: "POST", body: fd, credentials: "same-origin",
+        headers: { "X-CSRFToken": token, "Accept": "application/json", "X-Requested-With": "fetch" }
+      }).then(function (r) { return r.json(); }).then(function (j) {
+        if (j.ok) { location.reload(); return; }
+        avaBusy(false);
+        toast(j.message || t("Не удалось загрузить фото."), "error");
+      }).catch(function () { avaBusy(false); toast(t("Не удалось загрузить фото."), "error"); });
+    };
+    var avaSquare = function (file) {
+      return new Promise(function (resolve, reject) {
+        var img = new Image(), url = URL.createObjectURL(file);
+        img.onload = function () {
+          var S = 320, side = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement("canvas");
+          c.width = c.height = S;
+          var cx = c.getContext("2d");
+          cx.imageSmoothingQuality = "high";
+          cx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, S, S);
+          URL.revokeObjectURL(url);
+          c.toBlob(function (b) { if (b) resolve(b); else reject(); }, "image/jpeg", 0.86);
+        };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(); };
+        img.src = url;
+      });
+    };
+    $$("[data-ava-pick]").forEach(function (b) { b.addEventListener("click", function () { avaInput.click(); }); });
+    avaInput.addEventListener("change", function () {
+      var file = avaInput.files && avaInput.files[0];
+      avaInput.value = "";
+      if (!file) return;
+      if (file.type === "image/gif" && avaPremium) {  // Premium: GIF как есть, чтобы анимация сохранилась
+        if (file.size > 400 * 1024) { toast(t("GIF слишком большой: до 400 КБ."), "error"); return; }
+        avaUpload(file, "avatar.gif");
+        return;
+      }
+      avaSquare(file).then(function (b) { avaUpload(b, "avatar.jpg"); })
+        .catch(function () { toast(t("Не получилось прочитать картинку. Попробуй JPG или PNG."), "error"); });
+    });
+  }
 
   /* ---------- обратный отсчёт до занятия ---------- */
   function untilText(iso) {

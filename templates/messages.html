@@ -7,7 +7,7 @@
     <div class="cl-head"><h3>{{ icon('message') }} {{ _('Сообщения') }}</h3></div>
     {% for c in convs %}
     <a class="conv {{ 'on' if chat and chat.u['id'] == c.u['id'] }} {{ 'unread' if c.unread }}" href="{{ url_for('social.messages', handle=c.u['handle']) }}">
-      {{ avatar(c.u['name'], c.style.frame, 'md', c.premium, c.online) }}
+      {{ avatar(c.u['name'], c.style.frame, 'md', c.premium, c.online, ava(c.u)) }}
       <span class="c-txt">
         <b>{{ uname(c.u['name'], c.style.effect) }}</b>
         <small>{% if c.last %}{% if c.mine %}{{ _('Ты') }}: {% endif %}{{ c.last['body'][:60] }}{% else %}{{ _('Напиши первым 👋') }}{% endif %}</small>
@@ -26,7 +26,7 @@
     {% if chat %}
     <header class="chat-head">
       <a class="icon-btn back-m" href="{{ url_for('social.messages') }}" aria-label="{{ _('Назад') }}">{{ icon('arrow-left') }}</a>
-      <a href="{{ url_for('social.user_profile', handle=chat.u['handle']) }}">{{ avatar(chat.u['name'], chat.style.frame, 'md', chat.premium, chat.online) }}</a>
+      <a href="{{ url_for('social.user_profile', handle=chat.u['handle']) }}">{{ avatar(chat.u['name'], chat.style.frame, 'md', chat.premium, chat.online, ava(chat.u)) }}</a>
       <a class="h-txt" href="{{ url_for('social.user_profile', handle=chat.u['handle']) }}">
         <b>{{ uname(chat.u['name'], chat.style.effect) }}</b>
         <small class="{{ 'on' if chat.online }}">{{ ('● ' ~ _('в сети')) if chat.online else '@' ~ chat.u['handle'] }}</small>

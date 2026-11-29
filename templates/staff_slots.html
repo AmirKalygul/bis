@@ -48,7 +48,7 @@
         {% elif s.status == 'cancelled' %}<span class="chip danger">{{ _('отменено') }}</span>{% endif %}
       </div>
       {% if s.people %}
-      <div class="people-chips">{% for p in s.people %}<span>{{ avatar(p['name'], 'none', 'xs') }}{{ p['name'] }} <small>{{ p['email'] }}</small></span>{% endfor %}</div>
+      <div class="people-chips">{% for p in s.people %}<span>{{ avatar(p['name'], 'none', 'xs', src=ava(p)) }}{{ p['name'] }} <small>{{ p['email'] }}</small></span>{% endfor %}</div>
       {% endif %}
     </article>
   {% endfor %}

@@ -23,7 +23,7 @@ def slots_with_people(where="", params=(), extra=()):
              JOIN users u ON u.id = s.trainer_id
              LEFT JOIN halls h ON h.id = s.hall_id
              WHERE s.starts_at > ? {where} ORDER BY s.starts_at""", (now, *params)),
-        (f"""SELECT b.slot_id, u.name, u.email, u.handle FROM bookings b
+        (f"""SELECT b.slot_id, u.id, u.name, u.email, u.handle, u.avatar_v FROM bookings b
              JOIN users u ON u.id = b.user_id JOIN slots s ON s.id = b.slot_id
              WHERE b.status = 'booked' AND s.starts_at > ? {where} ORDER BY u.name""", (now, *params)),
         *extra,

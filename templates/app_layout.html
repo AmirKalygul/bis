@@ -26,7 +26,7 @@
 
   {% if hud %}
   <div class="hud">
-    <button type="button" class="hud-chip chest-btn {{ 'ready' if hud.chests_left else 'empty' }}" data-chest
+    <button type="button" class="hud-chip chest-btn {{ 'ready' if hud.chests_left else 'spent' }}" data-chest
             title="{{ _('Открыть сундук') if hud.chests_left else _('Сундук откроется завтра') }}" aria-label="{{ _('Ежедневный сундук') }}">
       <span class="emo">🎁</span>{% if hud.chests_left %}<b class="badge">{{ hud.chests_left }}</b>{% endif %}
     </button>
@@ -44,7 +44,7 @@
     {{ theme_toggle() }}
     <details class="menu me-menu">
       <summary class="me-btn" aria-label="{{ _('Меню профиля') }}">
-        {{ avatar(g.user['name'], my_frame, 'sm', my_premium) }}
+        {{ avatar(g.user['name'], my_frame, 'sm', my_premium, src=ava(g.user)) }}
         <span class="who-mini"><b>{{ g.user['name'] }}</b><small>{{ (hud.title|tr) if hud and hud.title else {'client': _('Атлет'), 'trainer': _('Тренер'), 'admin': _('Админ')}[role] }}</small></span>
       </summary>
       <div class="menu-pop">

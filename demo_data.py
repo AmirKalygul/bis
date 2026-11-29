@@ -112,6 +112,7 @@ def reset(conn):
         conn.execute("DELETE FROM messages WHERE sender_id = ? OR recipient_id = ?", (uid, uid))
         conn.execute("DELETE FROM friendships WHERE requester_id = ? OR addressee_id = ?", (uid, uid))
         conn.execute("DELETE FROM duels WHERE challenger_id = ? OR opponent_id = ?", (uid, uid))
+        conn.execute("DELETE FROM avatars WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM bookings WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM subscriptions WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM bonus_xp WHERE user_id = ?", (uid,))
