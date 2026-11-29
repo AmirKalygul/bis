@@ -149,10 +149,17 @@
   if (codeBox) {
     var cells = $$("input", codeBox), hidden = $("[data-code-value]"), cform = $("[data-code-form]");
     hidden.name = "code";
+    var sent = false, cbtn = $("button[type=submit]", cform);
+    // форма уходит ровно один раз: и автоотправка на 6-й цифре, и кнопка, и Enter
+    cform.addEventListener("submit", function (e) {
+      if (sent || hidden.value.length !== 6) { e.preventDefault(); return; }
+      sent = true;
+      if (cbtn) { cbtn.disabled = true; cbtn.textContent = "Проверяем…"; }
+    });
     var sync = function () {
       hidden.value = cells.map(function (c) { return c.value; }).join("");
       cells.forEach(function (c) { c.classList.toggle("filled", !!c.value); });
-      if (hidden.value.length === 6) { cform.requestSubmit ? cform.requestSubmit() : cform.submit(); }
+      if (hidden.value.length === 6 && !sent) { cform.requestSubmit ? cform.requestSubmit() : cform.submit(); }
     };
     var fill = function (from, digits) {
       for (var i = 0; i < digits.length && from + i < cells.length; i++) cells[from + i].value = digits[i];

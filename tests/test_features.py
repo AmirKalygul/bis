@@ -305,3 +305,27 @@ def test_turso_client_runs_booking(tmp_path, monkeypatch):
         with pytest.raises(sqlite3.IntegrityError):
             c.execute("INSERT INTO bookings (user_id, slot_id) VALUES (?, ?)", (u["id"], sid))
     login(app.test_client(), "client@kbtu.kz", "Client12345")
+
+
+def test_double_confirm_keeps_login(client, app):
+    """Форма с кодом ушла дважды: второй запрос не должен разлогинить и писать «начни заново»."""
+    _register(client)
+    code = _code()
+    with client.session_transaction() as s:
+        before = dict(s)
+    assert client.post("/register/confirm", data={"code": code}).status_code == 302
+    # второй запрос пришёл со «старой» cookie (до ответа на первый)
+    with client.session_transaction() as s:
+        s.clear()
+        s.update(before)
+    r = client.post("/register/confirm", data={"code": code})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/")
+    assert "set-cookie" not in {k.lower() for k in r.headers.keys()}
+
+
+def test_static_does_not_touch_db(as_client, app, monkeypatch):
+    import db
+    monkeypatch.setattr(db, "get_db", lambda: (_ for _ in ()).throw(AssertionError("DB hit")))
+    import auth
+    monkeypatch.setattr(auth, "get_db", db.get_db)
+    assert as_client.get("/static/style.css").status_code == 200

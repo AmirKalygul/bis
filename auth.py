@@ -38,6 +38,8 @@ TS = "%Y-%m-%d %H:%M:%S"
 def load_user():
     user_id = session.get("user_id")
     g.user = None
+    if request.endpoint == "static":
+        return  # CSS/JS/картинкам пользователь не нужен — не ходим в базу
     if user_id is not None:
         import game
         # пользователь + данные для шапки одним обращением к базе (важно для облачной Turso)
@@ -166,6 +168,13 @@ def confirm():
         return redirect(url_for("home"))
     row = _pending()
     if row is None:
+        email = session.get("signup_email")
+        done = email and get_db().execute(
+            "SELECT 1 FROM users WHERE email = ? AND email_verified = 1", (email,)).fetchone()
+        if done:
+            # код уже принят (например, форма ушла дважды): сессию не трогаем,
+            # чтобы не затереть вход, который выдал первый запрос
+            return redirect(url_for("home"))
         flash("Начни регистрацию заново.", "error")
         return redirect(url_for("auth.register"))
 
@@ -201,8 +210,8 @@ def confirm():
                         (row["name"], row["email"], row["password_hash"]))
                     user_id = cur.lastrowid
             except sqlite3.IntegrityError:
-                flash("Аккаунт с таким email уже существует. Войдите.", "error")
-                return redirect(url_for("auth.login"))
+                # параллельный запрос с тем же кодом уже создал аккаунт — не трогаем сессию
+                return redirect(url_for("home"))
             conn.execute("DELETE FROM signup_codes WHERE email = ?", (row["email"],))
             game.give_bonus(conn, user_id, "verify", game.VERIFY_BONUS)
             session.clear()

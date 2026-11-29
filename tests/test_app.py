@@ -363,7 +363,8 @@ def test_profile_counts_attended_classes(app):
         conn = get_db()
         uid = conn.execute("SELECT id FROM users WHERE email='client@kbtu.kz'").fetchone()[0]
         sid = conn.execute("SELECT id FROM slots LIMIT 1").fetchone()[0]
-        start = datetime.now() - timedelta(days=1)
+        # фиксированный полдень: до 10:00 сработал бы бонус «До 10 утра» и уровень стал бы 2
+        start = (datetime.now() - timedelta(days=1)).replace(hour=12, minute=0)
         conn.execute("UPDATE slots SET starts_at=?, ends_at=? WHERE id=?",
                      (start.strftime("%Y-%m-%d %H:%M"),
                       (start + timedelta(minutes=60)).strftime("%Y-%m-%d %H:%M"), sid))
