@@ -100,7 +100,12 @@ def pull():
     dst = sqlite3.connect(out)
     dst.executescript(SCHEMA)
     for table in TABLES:
-        rows = r.execute(f"SELECT * FROM {table}").fetchall()
+        try:
+            rows = r.execute(f"SELECT * FROM {table}").fetchall()
+        except sqlite3.OperationalError:
+            # таблица появится в облаке после первого запуска новой версии сайта
+            print(f"  {table:<14} — в облаке пока нет")
+            continue
         if rows:
             cols = rows[0].keys()
             dst.executemany(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
