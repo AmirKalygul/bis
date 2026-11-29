@@ -76,6 +76,32 @@
 
 ---
 
+## Шаг 2б. Почта через Brevo (если письма с Gmail не доходят)
+
+Brevo отправляет письма по HTTPS (`api.brevo.com` есть в белом списке бесплатного PythonAnywhere),
+бесплатно до 300 писем в день. Если задан ключ Brevo, письма идут через него, а Gmail из шага 2 остаётся
+запасным вариантом: не получилось через Brevo — сайт сам попробует Gmail.
+
+1. Зарегистрируйся на **https://www.brevo.com** (тариф *Free*).
+2. Подтверди адрес отправителя: **Settings → Senders, Domains & Dedicated IPs → Senders → Add a sender**.
+   Имя `FitnessIT KBTU`, адрес — почта проекта (например, Gmail из шага 2). Brevo пришлёт на неё письмо
+   с подтверждением.
+3. Создай ключ: **Settings → SMTP & API → API Keys → Generate a new API key**, скопируй его (начинается с `xkeysib-`).
+4. Допиши в `.env` (локально и на сервере):
+   ```
+   BREVO_API_KEY=xkeysib-...
+   MAIL_FROM=адрес-из-пункта-2@gmail.com
+   ```
+5. На PythonAnywhere: **Web → Reload**. При запуске `python run.py` в консоли будет строка `Почта: Brevo (...)`.
+
+Если письма не уходят, в **error log** будет строка `Не удалось отправить письмо на ... через Brevo: ...`:
+- `unrecognised IP address` — в Brevo открой **Security → Authorised IPs** и отключи блокировку неизвестных IP
+  (у PythonAnywhere адрес меняется);
+- `account is not yet activated` / `permission_denied` — новый аккаунт ещё не активирован для отправки,
+  напиши в поддержку Brevo.
+
+---
+
 ## Шаг 3. Хостинг на PythonAnywhere
 
 1. Зарегистрируйся на **https://www.pythonanywhere.com** (тариф *Beginner*, бесплатный).
@@ -114,8 +140,8 @@
 Если что-то не работает: вкладка **Web → Log files → error log**, там будет текст ошибки.
 
 Особенности бесплатного тарифа:
-- сайт нужно продлевать раз в 3 месяца кнопкой *Run until 3 months from today* на вкладке Web;
-- внешние запросы идут через прокси PythonAnywhere. Turso и Gmail SMTP разрешены, больше ничего настраивать не нужно.
+- сайт нужно продлевать раз в месяц кнопкой *Run until 1 month from today* на вкладке Web (с января 2026 года);
+- внешние запросы идут через прокси PythonAnywhere. Turso, Brevo и Gmail SMTP разрешены, больше ничего настраивать не нужно.
 
 ---
 

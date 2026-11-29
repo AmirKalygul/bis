@@ -52,8 +52,7 @@ def main():
         if seed.seed_if_empty(get_db()):
             print("Добавлены тестовые данные (аккаунты — в README)")
         import mailer
-        print("Почта:", "Gmail SMTP (" + app.config["MAIL_USERNAME"] + ")" if mailer.configured()
-              else "не настроена — письма печатаются здесь, в консоли")
+        print("Почта:", mailer.describe())
 
     url = f"http://{HOST}:{PORT}"
     threading.Timer(1.2, lambda: webbrowser.open(url)).start()

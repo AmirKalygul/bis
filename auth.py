@@ -28,7 +28,8 @@ MIN_PASSWORD = 8
 EMAIL_DOMAIN = "@kbtu.kz"
 
 CODE_TTL = timedelta(minutes=15)      # сколько живёт код
-RESEND_AFTER = timedelta(seconds=60)  # не чаще одного письма в минуту
+# не чаще одного письма в 2 минуты: частые одинаковые письма почта (Outlook у KBTU) считает спамом
+RESEND_AFTER = timedelta(minutes=2)
 MAX_ATTEMPTS = 5                      # неверных вводов на один код
 TS = "%Y-%m-%d %H:%M:%S"
 
@@ -149,7 +150,8 @@ def register():
                 error = "Аккаунт с таким email уже существует. Войдите."
         if error is None:
             if issue_code(conn, email, name, generate_password_hash(password)):
-                flash(f"Мы отправили 6-значный код на {email}. Проверь и папку «Спам».", "success")
+                flash(f"Мы отправили 6-значный код на {email}. Письмо может идти несколько минут, "
+                      "проверь и папку «Нежелательная почта».", "success")
             else:
                 flash("Не удалось отправить письмо. Нажми «Отправить код ещё раз».", "error")
             session.clear()
@@ -234,8 +236,10 @@ def resend_code():
     row = _pending()
     if row is None:
         return redirect(url_for("auth.register"))
-    if datetime.strptime(row["sent_at"], TS) + RESEND_AFTER > _now():
-        flash("Подожди минуту перед повторной отправкой.", "error")
+    left = (datetime.strptime(row["sent_at"], TS) + RESEND_AFTER - _now()).total_seconds()
+    if left > 0:
+        flash(f"Новый код можно запросить через {int(left) + 1} с. "
+              "Прошлое письмо может ещё идти, проверь «Нежелательную почту».", "error")
     elif issue_code(get_db(), row["email"], row["name"], row["password_hash"]):
         flash(f"Новый код отправлен на {row['email']}.", "success")
     else:

@@ -47,6 +47,9 @@ def create_app(test_config=None):
         MAIL_USERNAME=os.environ.get("MAIL_USERNAME", ""),
         MAIL_PASSWORD=os.environ.get("MAIL_PASSWORD", "").replace(" ", ""),
         MAIL_SENDER_NAME=os.environ.get("MAIL_SENDER_NAME", "FitnessIT KBTU"),
+        # Brevo (HTTPS API): если задан ключ, письма идут через него, а SMTP остаётся запасным
+        BREVO_API_KEY=os.environ.get("BREVO_API_KEY", "").strip(),
+        MAIL_FROM=os.environ.get("MAIL_FROM", "").strip(),  # отправитель, подтверждённый в Brevo
         PREFERRED_URL_SCHEME=os.environ.get("URL_SCHEME", "http"),
     )
 

@@ -166,7 +166,7 @@ def test_expired_code_rejected(client, app):
 def test_resend_cooldown_and_new_code(client, app):
     _register(client)
     client.post("/register/resend")
-    assert len(mailer.outbox) == 1  # раньше минуты не отправляем
+    assert len(mailer.outbox) == 1  # раньше двух минут не отправляем
     with app.app_context():
         get_db().execute("UPDATE signup_codes SET sent_at = '2000-01-01 00:00:00'")
     client.post("/register/resend")
