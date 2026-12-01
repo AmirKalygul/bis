@@ -71,6 +71,9 @@ def create_app(test_config=None):
         BREVO_API_KEY=os.environ.get("BREVO_API_KEY", "").strip(),
         MAIL_FROM=os.environ.get("MAIL_FROM", "").strip(),  # отправитель, подтверждённый в Brevo
         PREFERRED_URL_SCHEME=os.environ.get("URL_SCHEME", "http"),
+        # двухэтапный вход — по желанию человека (включается в профиле). TWO_STEP_LOGIN=0 — общий
+        # рубильник: функция скрыта и код при входе не просят никого (на случай сбоя почты)
+        TWO_STEP_LOGIN=os.environ.get("TWO_STEP_LOGIN", "1") != "0",
     )
 
     if test_config:

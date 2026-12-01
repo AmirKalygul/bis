@@ -13,7 +13,9 @@ CREATE TABLE users (
     handle         TEXT,
     banner         TEXT,
     effect         TEXT,
-    last_seen      TEXT
+    last_seen      TEXT,
+    avatar_v       TEXT,
+    two_step       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE sqlite_sequence(name,seq);
@@ -83,6 +85,29 @@ CREATE TABLE signup_codes (
     expires_at    TEXT    NOT NULL,
     sent_at       TEXT    NOT NULL,
     attempts      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE two_step_codes (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    code_hash  TEXT    NOT NULL,
+    expires_at TEXT    NOT NULL,
+    sent_at    TEXT    NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE avatars (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    mime       TEXT    NOT NULL,
+    data       BLOB    NOT NULL,
+    updated_at TEXT    NOT NULL
+);
+
+CREATE TABLE login_codes (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    code_hash  TEXT    NOT NULL,
+    expires_at TEXT    NOT NULL,
+    sent_at    TEXT    NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE bonus_xp (

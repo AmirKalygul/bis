@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS users (
     banner         TEXT,
     effect         TEXT,
     last_seen      TEXT,
-    avatar_v       TEXT
+    avatar_v       TEXT,
+    two_step       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS class_types (
@@ -87,6 +88,24 @@ CREATE TABLE IF NOT EXISTS signup_codes (
     expires_at    TEXT    NOT NULL,
     sent_at       TEXT    NOT NULL,
     attempts      INTEGER NOT NULL DEFAULT 0
+);
+
+-- включение двухэтапного входа в профиле: код из письма подтверждает, что почта работает
+CREATE TABLE IF NOT EXISTS two_step_codes (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    code_hash  TEXT    NOT NULL,
+    expires_at TEXT    NOT NULL,
+    sent_at    TEXT    NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0
+);
+
+-- второй шаг входа: код из письма. Одна строка на пользователя; код хранится HMAC-хешем
+CREATE TABLE IF NOT EXISTS login_codes (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    code_hash  TEXT    NOT NULL,
+    expires_at TEXT    NOT NULL,
+    sent_at    TEXT    NOT NULL,
+    attempts   INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS bonus_xp (
@@ -158,6 +177,7 @@ USER_COLUMNS = {
     "effect": "TEXT",      # эффект имени
     "last_seen": "TEXT",   # для статуса «в сети»
     "avatar_v": "TEXT",    # версия фото профиля (меняется при загрузке; NULL — фото нет)
+    "two_step": "INTEGER NOT NULL DEFAULT 0",  # 1 — человек сам включил двухэтапный вход
 }
 
 HANDLE_RE = r"^[a-z0-9_.]{3,24}$"

@@ -12,7 +12,7 @@ import sqlite3
 from datetime import datetime, timedelta
 from functools import wraps
 
-from flask import (Blueprint, current_app, flash, g, redirect, render_template,
+from flask import (Blueprint, abort, current_app, flash, g, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -38,7 +38,7 @@ TS = "%Y-%m-%d %H:%M:%S"
 # ---------- пользователь в запросе ----------
 USER_COLS = ("id, name, email, role, email_verified, title, frame, banner, effect, "
              "COALESCE(handle, 'id' || id) AS handle, lang, "
-             "created_at, last_seen, avatar_v")
+             "created_at, last_seen, avatar_v, two_step")
 # частые фоновые запросы (чат, счётчики): им не нужна статистика игрока — меньше работы базе
 LIGHT_ENDPOINTS = {"social.api_pulse", "social.api_chat", "social.api_send"}
 # картинки (фото профиля): на странице их десятки — нужен только сам пользователь, без счётчиков и записи
@@ -149,6 +149,53 @@ def issue_code(conn, email, name, password_hash):
     if not sent and not mailer.configured() and current_app.debug:
         flash(_("Почта не настроена. Код для теста: {code}", code=code), "info")
     return sent
+
+
+def _login_code_hash(user_id, code):
+    # отдельный «домен» хеша: код входа нельзя подсунуть вместо кода регистрации и наоборот
+    return _code_hash(f"login:{user_id}", code)
+
+
+def _setup_code_hash(user_id, code):
+    return _code_hash(f"setup:{user_id}", code)
+
+
+def _send_user_code(conn, table, hasher, user_id, email, name, template, subject):
+    """Новый одноразовый код для пользователя (старый перестаёт работать) + письмо.
+    table — только наши константы (login_codes / two_step_codes), не пользовательский ввод."""
+    code = f"{secrets.randbelow(10 ** 6):06d}"
+    now = _now()
+    conn.execute(
+        f"INSERT OR REPLACE INTO {table} (user_id, code_hash, expires_at, sent_at, attempts) "
+        "VALUES (?, ?, ?, ?, 0)",
+        (user_id, hasher(user_id, code), (now + CODE_TTL).strftime(TS), now.strftime(TS)))
+    sent = mailer.send(email, subject(code), template,
+                       name=name, code=code, minutes=int(CODE_TTL.total_seconds() // 60))
+    if not sent and not mailer.configured() and current_app.debug:
+        flash(_("Почта не настроена. Код для теста: {code}", code=code), "info")
+    return sent
+
+
+def issue_login_code(conn, user_id, email, name):
+    """Код второго шага входа. True, если письмо ушло."""
+    return _send_user_code(conn, "login_codes", _login_code_hash, user_id, email, name, "login_code",
+                           lambda code: _("{code} — код для входа в FitnessIT KBTU", code=code))
+
+
+def issue_setup_code(conn, user_id, email, name):
+    """Код для включения двухэтапного входа в профиле. True, если письмо ушло."""
+    return _send_user_code(conn, "two_step_codes", _setup_code_hash, user_id, email, name, "setup_code",
+                           lambda code: _("{code} — код для включения двухэтапного входа", code=code))
+
+
+def _pending_login():
+    """Строка кода для пользователя, который ввёл верный пароль и ждёт второй шаг (иначе None)."""
+    user_id = session.get("login_user_id")
+    if not user_id:
+        return None
+    return get_db().execute(
+        "SELECT c.user_id, c.code_hash, c.expires_at, c.sent_at, c.attempts, u.email, u.name "
+        "FROM login_codes c JOIN users u ON u.id = c.user_id WHERE c.user_id = ?", (user_id,)).fetchone()
 
 
 def _pending():
@@ -309,7 +356,7 @@ def login():
         password = request.form.get("password", "")
         conn = get_db()
         user = conn.execute(
-            "SELECT id, name, password_hash, email_verified FROM users WHERE email = ?", (email,)
+            "SELECT id, name, password_hash, email_verified, two_step FROM users WHERE email = ?", (email,)
         ).fetchone()
 
         if user is None or not check_password_hash(user["password_hash"], password):
@@ -325,14 +372,187 @@ def login():
             session["signup_email"] = email
             flash(_("Подтверди почту: код отправлен на {email}.", email=email), "success")
             return redirect(url_for("auth.confirm"))
-        else:
+        elif not (user["two_step"] and two_step_available()):  # по умолчанию выключено: код просят только тех, кто включил
             start_session(user["id"])
             return redirect(url_for("home"))
+        else:
+            # Второй шаг: пароль верный, но войти можно только с кодом из письма.
+            # Пока код не введён, сессии пользователя нет: в session лежит лишь «ожидающий» id.
+            # Свежий код не перевыпускаем: иначе каждый ввод пароля слал бы новое письмо.
+            pending = conn.execute("SELECT sent_at FROM login_codes WHERE user_id = ?",
+                                   (user["id"],)).fetchone()
+            fresh = pending and datetime.strptime(pending["sent_at"], TS) + RESEND_AFTER > _now()
+            sent = fresh or issue_login_code(conn, user["id"], email, user["name"])
+            reset_session()
+            session["login_user_id"] = user["id"]
+            if sent:
+                flash(_("Мы отправили код для входа на {email}.", email=email), "success")
+            else:
+                flash(_("Не удалось отправить письмо. Нажми «Отправить код ещё раз»."), "error")
+            return redirect(url_for("auth.login_verify"))
 
     return render_template("login.html", email=email)
+
+
+@bp.route("/login/verify", methods=("GET", "POST"))
+@limiter.limit("20 per 10 minutes", methods=["POST"])
+def login_verify():
+    if g.user:
+        return redirect(url_for("home"))
+    row = _pending_login()
+    if row is None:
+        reset_session()
+        flash(_("Сессия входа устарела. Войди заново."), "error")
+        return redirect(url_for("auth.login"))
+
+    if request.method == "POST":
+        conn = get_db()
+        user_id = row["user_id"]
+        code = re.sub(r"\D", "", request.form.get("code", ""))
+        if row["expires_at"] < _now().strftime(TS):
+            flash(_("Код устарел. Нажми «Отправить код ещё раз»."), "error")
+        else:
+            # попытка списывается одним атомарным запросом ДО проверки кода:
+            # параллельными запросами больше MAX_ATTEMPTS догадок не сделать
+            used = conn.execute(
+                "UPDATE login_codes SET attempts = attempts + 1 WHERE user_id = ? AND attempts < ?",
+                (user_id, MAX_ATTEMPTS))
+            if used.rowcount == 0:
+                flash(_("Слишком много попыток. Запроси новый код."), "error")
+            elif len(code) != 6 or not hmac.compare_digest(_login_code_hash(user_id, code), row["code_hash"]):
+                left = MAX_ATTEMPTS - row["attempts"] - 1
+                flash(_("Неверный код. Осталось попыток: {n}.", n=left) if left > 0
+                      else _("Неверный код. Попытки закончились — запроси новый."), "error")
+            else:
+                conn.execute("DELETE FROM login_codes WHERE user_id = ?", (user_id,))  # код одноразовый
+                start_session(user_id)
+                return redirect(url_for("home"))
+
+    left = (datetime.strptime(row["sent_at"], TS) + RESEND_AFTER - _now()).total_seconds()
+    return render_template("login_verify.html", email=row["email"], wait=int(left) + 1 if left > 0 else 0,
+                           minutes=int(CODE_TTL.total_seconds() // 60))
+
+
+@bp.route("/login/resend", methods=("POST",))
+@limiter.limit("5 per hour")
+def login_resend():
+    row = _pending_login()
+    if row is None:
+        reset_session()
+        flash(_("Сессия входа устарела. Войди заново."), "error")
+        return redirect(url_for("auth.login"))
+    left = (datetime.strptime(row["sent_at"], TS) + RESEND_AFTER - _now()).total_seconds()
+    if left > 0:
+        flash(_("Новый код можно запросить через {n} с. "
+                "Прошлое письмо может ещё идти, проверь «Нежелательную почту».", n=int(left) + 1), "error")
+    elif issue_login_code(get_db(), row["user_id"], row["email"], row["name"]):
+        flash(_("Новый код отправлен на {email}.", email=row["email"]), "success")
+    else:
+        flash(_("Не удалось отправить письмо. Попробуй позже."), "error")
+    return redirect(url_for("auth.login_verify"))
 
 
 @bp.route("/logout", methods=("POST",))
 def logout():
     reset_session()
     return redirect(url_for("auth.login"))
+
+
+# ---------- двухэтапный вход: включение и выключение в профиле ----------
+def two_step_available():
+    """Общий рубильник TWO_STEP_LOGIN=0: функция скрыта, код при входе не просят никого."""
+    return bool(current_app.config.get("TWO_STEP_LOGIN", True))
+
+
+def two_step_state(conn, user):
+    """Что показать в разделе «Безопасность входа» профиля."""
+    on = bool(user["two_step"])
+    pending, wait = False, 0
+    if not on:
+        row = conn.execute("SELECT sent_at, expires_at FROM two_step_codes WHERE user_id = ?",
+                           (user["id"],)).fetchone()
+        if row is not None and row["expires_at"] >= _now().strftime(TS):
+            pending = True
+            left = (datetime.strptime(row["sent_at"], TS) + RESEND_AFTER - _now()).total_seconds()
+            wait = int(left) + 1 if left > 0 else 0
+    return {"available": two_step_available(), "on": on, "pending": pending, "wait": wait,
+            "email": user["email"], "minutes": int(CODE_TTL.total_seconds() // 60)}
+
+
+def _to_security():
+    return redirect(url_for("profile.profile") + "#security")
+
+
+@bp.route("/profile/two-step/start", methods=("POST",))
+@login_required
+@verified_required
+@limiter.limit("10 per hour")
+def two_step_start():
+    """Шаг 1 включения: шлём код на почту. Включаем только после ввода кода, чтобы человек
+    не заблокировал себя, если письма до него не доходят."""
+    if not two_step_available():
+        abort(404)
+    if g.user["two_step"]:
+        return _to_security()
+    conn = get_db()
+    row = conn.execute("SELECT sent_at FROM two_step_codes WHERE user_id = ?", (g.user["id"],)).fetchone()
+    left = (datetime.strptime(row["sent_at"], TS) + RESEND_AFTER - _now()).total_seconds() if row else 0
+    if left > 0:
+        flash(_("Новый код можно запросить через {n} с. "
+                "Прошлое письмо может ещё идти, проверь «Нежелательную почту».", n=int(left) + 1), "error")
+    elif issue_setup_code(conn, g.user["id"], g.user["email"], g.user["name"]):
+        flash(_("Мы отправили код на {email}. Введи его ниже, чтобы включить двухэтапный вход.",
+                email=g.user["email"]), "success")
+    else:
+        flash(_("Не удалось отправить письмо. Попробуй позже."), "error")
+    return _to_security()
+
+
+@bp.route("/profile/two-step/confirm", methods=("POST",))
+@login_required
+@verified_required
+@limiter.limit("20 per 10 minutes")
+def two_step_confirm():
+    """Шаг 2 включения: верный код из письма включает защиту."""
+    if not two_step_available():
+        abort(404)
+    conn, user_id = get_db(), g.user["id"]
+    row = conn.execute("SELECT * FROM two_step_codes WHERE user_id = ?", (user_id,)).fetchone()
+    code = re.sub(r"\D", "", request.form.get("code", ""))
+    if row is None:
+        flash(_("Сначала запроси код."), "error")
+    elif row["expires_at"] < _now().strftime(TS):
+        flash(_("Код устарел. Нажми «Отправить код ещё раз»."), "error")
+    else:
+        # попытка списывается атомарно до проверки кода (см. login_verify)
+        used = conn.execute("UPDATE two_step_codes SET attempts = attempts + 1 "
+                            "WHERE user_id = ? AND attempts < ?", (user_id, MAX_ATTEMPTS))
+        if used.rowcount == 0:
+            flash(_("Слишком много попыток. Запроси новый код."), "error")
+        elif len(code) != 6 or not hmac.compare_digest(_setup_code_hash(user_id, code), row["code_hash"]):
+            left = MAX_ATTEMPTS - row["attempts"] - 1
+            flash(_("Неверный код. Осталось попыток: {n}.", n=left) if left > 0
+                  else _("Неверный код. Попытки закончились — запроси новый."), "error")
+        else:
+            batch(conn, [("UPDATE users SET two_step = 1 WHERE id = ?", (user_id,)),
+                         ("DELETE FROM two_step_codes WHERE user_id = ?", (user_id,))])
+            flash(_("Двухэтапный вход включён ✅"), "success")
+    return _to_security()
+
+
+@bp.route("/profile/two-step/disable", methods=("POST",))
+@login_required
+@verified_required
+@limiter.limit("10 per hour")
+def two_step_disable():
+    """Выключить можно только с паролем: чужая открытая вкладка не снимет защиту."""
+    conn, user_id = get_db(), g.user["id"]
+    row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None or not check_password_hash(row["password_hash"], request.form.get("password", "")):
+        flash(_("Неверный пароль."), "error")
+    else:
+        batch(conn, [("UPDATE users SET two_step = 0 WHERE id = ?", (user_id,)),
+                     ("DELETE FROM two_step_codes WHERE user_id = ?", (user_id,)),
+                     ("DELETE FROM login_codes WHERE user_id = ?", (user_id,))])
+        flash(_("Двухэтапный вход выключен."), "success")
+    return _to_security()

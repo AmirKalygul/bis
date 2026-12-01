@@ -10,7 +10,7 @@ from flask import (Blueprint, Response, abort, flash, g, jsonify, redirect, rend
 import booking
 import game
 import plans
-from auth import login_required
+from auth import login_required, two_step_state
 from db import batch, get_db
 from extensions import limiter
 from i18n import _
@@ -335,7 +335,8 @@ def profile():
     role = g.user["role"]
     created = g.user["created_at"]
     since = datetime.strptime(created[:10], "%Y-%m-%d").date()
-    ctx = {"since": since, "days_with_us": (date.today() - since).days}
+    ctx = {"since": since, "days_with_us": (date.today() - since).days,
+           "two_step": two_step_state(conn, g.user)}
     if role == "client":
         h = game.hud()
         d = h["data"]

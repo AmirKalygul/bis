@@ -253,4 +253,48 @@
   <a class="btn" style="margin-top:16px" href="{{ url_for('staff.admin') }}">{{ icon('shield') }} {{ _('Открыть панель') }}</a>
 </section>
 {% endif %}
+{% if two_step.available %}
+<section class="card section" id="security" data-reveal>
+  <div class="card-head">
+    <h3>{{ icon('shield') }} {{ _('Безопасность входа') }}</h3>
+    {% if two_step.on %}<span class="chip">✅ {{ _('Включена') }}</span>{% else %}<span class="chip">{{ _('Выключена') }}</span>{% endif %}
+  </div>
+  {% if two_step.on %}
+    <p class="sub">{{ _('Двухэтапный вход включён: при каждом входе мы отправляем код на {email}.', email=two_step.email) }}</p>
+    <form method="post" action="{{ url_for('auth.two_step_disable') }}" style="margin-top:14px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="ts-pass">{{ _('Чтобы выключить, введи пароль от аккаунта') }}</label>
+      <input id="ts-pass" name="password" type="password" maxlength="128" autocomplete="current-password" required>
+      <button type="submit" class="btn danger sm" style="margin-top:12px">{{ _('Выключить двухэтапный вход') }}</button>
+    </form>
+  {% elif two_step.pending %}
+    <p class="sub">{{ _('Мы отправили код на {email}. Введи его, чтобы включить защиту. Код действует {n} минут.', email=two_step.email, n=two_step.minutes) }}</p>
+    <form method="post" action="{{ url_for('auth.two_step_confirm') }}" data-code-form novalidate autocomplete="off" style="margin-top:14px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" data-code-value>
+      <label>{{ _('Код подтверждения') }}</label>
+      <div class="code-inputs" data-code-inputs>
+        {% for i in range(6) %}<input type="text" inputmode="numeric" maxlength="6" aria-label="{{ _('Цифра') }} {{ i + 1 }}" {{ 'autocomplete=one-time-code' if i == 0 }}>{% endfor %}
+      </div>
+      <noscript><input type="text" name="code" inputmode="numeric" maxlength="6" placeholder="123456"></noscript>
+      <button type="submit" class="btn block">{{ _('Подтвердить и включить') }}</button>
+    </form>
+    <div class="code-actions">
+      <span></span>
+      <form method="post" action="{{ url_for('auth.two_step_start') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="link-btn" data-resend data-wait="{{ two_step.wait }}" {{ 'disabled' if two_step.wait }}>
+          {% if two_step.wait %}{{ _('Отправить снова через {n} с', n=two_step.wait) }}{% else %}{{ _('Отправить код ещё раз') }}{% endif %}
+        </button>
+      </form>
+    </div>
+  {% else %}
+    <p class="sub">{{ _('Дополнительная защита аккаунта: после пароля на почту {email} придёт код, и без него войти нельзя. По умолчанию выключено. Убедись, что у тебя есть доступ к этой почте.', email=two_step.email) }}</p>
+    <form method="post" action="{{ url_for('auth.two_step_start') }}" style="margin-top:14px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn">{{ icon('shield') }} {{ _('Включить двухэтапный вход') }}</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
 {% endblock %}
